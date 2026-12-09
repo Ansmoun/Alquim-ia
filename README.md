@@ -1,7 +1,7 @@
 # spes-booting — kit del Redmi Note 11 (spes) — LIMPIADO dic 2026
 
 > Bootloader desbloqueado ✅ · crDroid 9.36 (Android 13) instalado ✅ · microG ✅
-> Este repo quedó reducido de 11 GB a ~0.4 GB: solo guías, herramientas vivas y seguros de rescate.
+> Este repo quedó reducido de 11 GB a ~90 MB: solo guías, herramientas vivas y seguros de rescate.
 
 ## Qué hay aquí
 
@@ -9,8 +9,6 @@
 |---|---|
 | `SAFETY.md` | Guía anti-brick (reglas de oro, recuperación de bootloop, orden de operaciones) |
 | `DIARY.md` | Bitácora del proceso (rama vibe, fusionada) |
-| `boot.img` + `vendor_boot.img` (raíz) | HyperOS 1.0.3.0 TGCMIXM — **seguro de rescate** para volver a arrancar stock si crDroid falla (MD5 en README antiguo: `af957a76...` / `78f9ea4e...`) |
-| `rom/crdroid-9.36/` | `vendor_boot.img`, `dtbo.img`, `vbmeta.img` de crDroid — para reflashear si un bootloop pide reparación (el `boot.img` de crDroid se regenera con `payload_dumper` desde el ZIP local) |
 | `tools/Magisk-v31.1.apk` | Para el root |
 | `tools/scrcpy-rescue/` | Rescate por PC con pantalla rota (udev + autostart + guía) |
 | `tools/wings3d/` | Wings 3D 2.4.1 Linux — modelado de avatares VRM en PC modesta (SHA256 en su guía) |
@@ -18,6 +16,11 @@
 | `ai/MODELS.md`, `ai/v2/README.md`, `ai/v2/SHA256SUMS` | Guía de los modelos IA v2 + hashes |
 | `ai/agent/mini-agent.py` + `AGENT.md` | Harness ReAct de referencia (habla con llama-server local) |
 | `ai/avatar/` | 2 avatares VRM + idle.vrma + guía de pipeline (emociones, TTS, three-vrm) |
+
+## Rescates (copias LOCALES del usuario — no están en el repo)
+
+- Imágenes HyperOS stock (boot/vendor_boot) y de crDroid (boot/vendor_boot/dtbo/vbmeta): en `/mnt/DATA/backups/output` del PC. Si se pierden, regenerar con `payload_dumper` desde el ZIP local de crDroid, o descargar el fastboot ROM de HyperOS.
+- MD5 HyperOS boot/vendor_boot: `af957a76aa063f3163afc34a35ce2ab1` / `78f9ea4ead442596c0d6edfcd7362a60`
 
 ## Qué se eliminó y de dónde recuperar
 
