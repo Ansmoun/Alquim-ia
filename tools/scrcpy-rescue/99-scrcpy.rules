@@ -1,0 +1,4 @@
+# Rescate scrcpy: lanza el script cuando se conecta un dispositivo Xiaomi/Android por USB
+# Vendor 18d1 = Google (ADB en modo normal para Xiaomi usa 18d1; 2717 = Xiaomi MTP)
+ACTION=="add", SUBSYSTEM=="usb", ATTR{idVendor}=="18d1", ATTR{serial}!="", RUN+="/usr/local/bin/scrcpy-usb-autostart.sh"
+ACTION=="add", SUBSYSTEM=="usb", ATTR{idVendor}=="2717", RUN+="/usr/local/bin/scrcpy-usb-autostart.sh"
