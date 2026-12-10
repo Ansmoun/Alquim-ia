@@ -39,7 +39,9 @@ final para el usuario, responde EXACTAMENTE:
 FINAL: <tu respuesta en español, concisa>
 
 Reglas:
-- Un solo TOOL: por mensaje. Nunca inventes resultados.
+- Un solo TOOL: por mensaje. Nunca escribas 'RESULTADO': esos mensajes
+  solo los emite el sistema tras ejecutar tu herramienta. Nunca inventes
+  datos ni avances si no recibiste RESULTADO real.
 - Comandos peligrosos (rm -rf /, mkfs, dd) están PROHIBIDOS.
 - Prefiere comandos disponibles en Termux: ls, df, ps, cat, grep, curl, pkg, uname.
 """
@@ -113,7 +115,18 @@ def main():
             print("¿Está corriendo?  llama-server -m <modelo> -c 8192 -t 4 --port 8080 &")
             sys.exit(1)
         print(reply.strip()[:800])
-        if "FINAL:" in reply:
+        has_tool = "TOOL:" in reply
+        has_final = "FINAL:" in reply
+        invented = re.search(r"RESULTADO\s*[:\u003a]", reply) is not None
+        if invented or (has_tool and has_final):
+            messages.append({"role": "assistant", "content": reply})
+            messages.append({"role": "user", "content":
+                "Formato inválido: no puedes escribir RESULTADO ni combinar "
+                "TOOL con FINAL. Los RESULTADO solo llegan tras ejecutar tu "
+                "herramienta. Responde con UN tool call y ESPERA, o solo "
+                "'FINAL: <respuesta>' si no necesitas herramientas. NO inventes datos."})
+            continue
+        if has_final:
             print("\n✅ RESULTADO:", reply.split("FINAL:", 1)[1].strip())
             return
         name, arg = parse_tool(reply)
