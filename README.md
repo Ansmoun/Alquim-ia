@@ -16,6 +16,7 @@
 | `ai/MODELS.md`, `ai/v2/README.md`, `ai/v2/SHA256SUMS` | Guía de los modelos IA v2 + hashes |
 | `ai/agent/mini-agent.py` + `AGENT.md` | Harness ReAct de referencia (habla con llama-server local) |
 | `ai/avatar/` | 2 avatares VRM + idle.vrma + guía de pipeline (emociones, TTS, three-vrm) |
+| `ai/avatar/app/` + `APP.md` | **App del avatar**: WebView con chat + emociones + TTS, corre en el teléfono |
 
 ## Rescates (copias LOCALES del usuario — no están en el repo)
 
