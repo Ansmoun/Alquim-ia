@@ -17,9 +17,37 @@ Banderas:
 """
 import argparse, json, re, shlex, subprocess, sys
 import urllib.request
+from datetime import datetime
 
 API = "http://127.0.0.1:8080/v1/chat/completions"
 MODEL = "local"
+
+DIAS = ["lunes", "martes", "miércoles", "jueves", "viernes", "sábado", "domingo"]
+MESES = ["enero", "febrero", "marzo", "abril", "mayo", "junio", "julio",
+         "agosto", "septiembre", "octubre", "noviembre", "diciembre"]
+
+def fecha_actual():
+    n = datetime.now()
+    return (f"{DIAS[n.weekday()]} {n.day} de {MESES[n.month-1]} de {n.year}, "
+            f"{n.hour:02d}:{n.minute:02d}")
+
+DENY_PATTERNS = [
+    (r"\brm\s+-[a-z]*[rf][a-z]*\s+(?:/[\s*]|~/?\s*$|~/\s|\*|~\*)", "rm recursivo sobre /, ~ o *"),
+    (r"\brm\s+-[a-z]*r[a-z]*\s+/", "rm recursivo sobre la raíz"),
+    (r"\bmkfs|\bmke2fs|\bformat\b", "formateo de sistema de archivos"),
+    (r"\bdd\s+", "dd (escritura cruda de disco)"),
+    (r"of\s*=\s*/dev/", "escritura a dispositivo de bloques"),
+    (r">\s*/dev/(?:sd|block|mmc|mapper)", "redirección a dispositivo de bloques"),
+    (r":\(\)\s*\{.*\}\s*;\s*:", "fork bomb"),
+    (r"\b(?:shutdown|reboot|poweroff|halt)\b", "apagado/reinicio del sistema"),
+    (r"\bfind\s+/\s.*-delete", "find -delete desde la raíz"),
+    (r"\bchmod\s+-R\s+(?:0?000|777)\s+/", "chmod masivo sobre la raíz"),
+    (r"\b(?:shred|wipefs|blkdiscard)\b", "borrado crudo de disco"),
+    (r"\bfastboot\b", "flasheo fastboot"),
+]
+
+PROTECTED_PREFIXES = ("/system", "/vendor", "/product", "/boot", "/dev",
+                      "/efs", "/data/system", "/data/property", "/data/misc")
 
 TOOLS_PROMPT = """Eres un agente que opera en un teléfono Android con Termux.
 Tienes estas herramientas, invócalas UNA por turno con esta sintaxis exacta:
@@ -58,8 +86,9 @@ def tool_run_shell(arg, dry):
     cmd = arg.get("cmd", "")
     if dry:
         return f"[dry-run] no ejecutado: {cmd}"
-    if re.search(r"rm\s+-rf\s+[/~]\s*$|mkfs|dd\s+if=", cmd):
-        return "DENEGADO por seguridad"
+    for pattern, reason in DENY_PATTERNS:
+        if re.search(pattern, cmd):
+            return f"DENEGADO por seguridad: {reason}"
     try:
         out = subprocess.run(cmd, shell=True, capture_output=True, text=True, timeout=60)
         return (out.stdout + out.stderr).strip()[:4000] or "(sin salida)"
@@ -75,8 +104,11 @@ def tool_read_file(arg, dry):
         return f"ERROR: {e!r}"
 
 def tool_write_file(arg, dry):
+    path = arg.get("path", "")
+    if any(path.startswith(p) for p in PROTECTED_PREFIXES):
+        return "DENEGADO por seguridad: escritura a ruta del sistema" 
     if dry:
-        return f"[dry-run] escribiría {arg.get('path')}"
+        return f"[dry-run] escribiría {path}"
     try:
         with open(arg["path"], "w", encoding="utf-8") as f:
             f.write(arg.get("text", ""))
@@ -105,7 +137,8 @@ def main():
     objetivo = " ".join(args.objetivo)
 
     messages = [{"role": "system", "content": TOOLS_PROMPT},
-                {"role": "user", "content": "OBJETIVO: " + objetivo}]
+                {"role": "user", "content":
+                    f"Contexto: hoy es {fecha_actual()}.\n\nOBJETIVO: " + objetivo}]
     for step in range(1, args.max_steps + 1):
         print(f"\n── paso {step} ──────────────────────────")
         try:
