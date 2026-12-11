@@ -6,3 +6,4 @@ app/src/main/assets/www/AvatarSample_A.vrm
 app/src/main/assets/www/idle.vrma
 .gradle/
 webtest/captura-*.png
+.kotlin/
