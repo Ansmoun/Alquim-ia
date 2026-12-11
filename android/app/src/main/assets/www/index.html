@@ -49,13 +49,19 @@
   #hint { position:fixed; top:50%; left:50%; transform:translate(-50%,-50%); color:var(--muted);
     font-size:14px; text-align:center; max-width:80vw; z-index:4; }
 </style>
+<script>
+window.addEventListener('error', function (e) {
+  var h = document.getElementById('hint');
+  if (h) h.textContent = 'Error JS: ' + (e.message || e.type) + (e.filename ? ' @ ' + e.filename.split('/').pop() + ':' + e.lineno : '');
+});
+</script>
 <script type="importmap">
 {
   "imports": {
-    "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
-    "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/",
-    "@pixiv/three-vrm": "https://cdn.jsdelivr.net/npm/@pixiv/three-vrm@3.4.2/dist/three-vrm.module.min.js",
-    "@pixiv/three-vrm-animation": "https://cdn.jsdelivr.net/npm/@pixiv/three-vrm-animation@3.4.2/dist/three-vrm-animation.module.min.js"
+    "three": "./lib/three.module.js",
+    "three/addons/loaders/GLTFLoader.js": "./lib/loaders/GLTFLoader.js",
+    "@pixiv/three-vrm": "./lib/three-vrm.module.min.js",
+    "@pixiv/three-vrm-animation": "./lib/three-vrm-animation.module.min.js"
   }
 }
 </script>
@@ -89,9 +95,9 @@
 
 <script type="module">
 import * as THREE from 'three';
-import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
-import { VRMLoaderPlugin, VRMUtils } from '@pixiv/three-vrm';
-import { VRMAnimationLoaderPlugin, createVRMAnimationClip } from '@pixiv/three-vrm-animation';
+import { GLTFLoader } from './lib/loaders/GLTFLoader.js';
+import { VRMLoaderPlugin, VRMUtils } from './lib/three-vrm.module.min.js';
+import { VRMAnimationLoaderPlugin, createVRMAnimationClip } from './lib/three-vrm-animation.module.min.js';
 
 const EMOTIONS = ['happy','sad','angry','relaxed','surprised','neutral'];
 const EMOTION_MAP = { feliz:'happy', triste:'sad', enojado:'angry', enfadado:'angry',
