@@ -57,7 +57,7 @@
   </div>
 </div>
 <div id="botones">
-  <button id="b-repartir">🎴 Repartir</button>
+  <button id="b-repartir">Repartir</button>
   <button id="b-cambiar" style="display:none">Cambiar seleccionadas</button>
   <button id="b-pasar" style="display:none" class="sec">Pasar</button>
   <button id="b-subir" style="display:none">Subir 20</button>
@@ -123,7 +123,7 @@ function mostrar(cont, mano, tapadas) {
   cont.innerHTML = '';
   for (let i = 0; i < mano.length; i++) {
     const d = document.createElement('div');
-    if (tapadas) { d.className = 'carta tapada'; d.textContent = '🂠'; }
+    if (tapadas) { d.className = 'carta tapada'; d.textContent = ''; }
     else {
       d.className = 'carta' + (roja(mano[i]) ? ' roja' : '') + (seleccionadas.has(i) ? ' sel' : '');
       d.innerHTML = VALORES[mano[i].v] + '<small>' + mano[i].p + '</small>';

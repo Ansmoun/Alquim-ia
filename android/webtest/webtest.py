@@ -398,7 +398,7 @@ def main():
         pag_m.click("#send")
         try:
             pag_m.wait_for_function(
-                "document.getElementById('send').textContent === '➤'", timeout=T)
+                "document.getElementById('send').innerHTML.includes('<svg')", timeout=T)
             ok = True
         except Exception:
             ok = False
