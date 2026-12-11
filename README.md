@@ -17,6 +17,7 @@
 | `ai/agent/mini-agent.py` + `AGENT.md` | Harness ReAct de referencia (habla con llama-server local) |
 | `ai/avatar/` | 2 avatares VRM + idle.vrma + guía de pipeline (emociones, TTS, three-vrm) |
 | `ai/avatar/app/` + `APP.md` | **App del avatar**: WebView con chat + emociones + TTS, corre en el teléfono |
+| `android/` + `android/README.md` | **APK nativo (M1)**: Kotlin + llama.cpp JNI + avatar — independiente de Termux |
 
 ## Rescates (copias LOCALES del usuario — no están en el repo)
 

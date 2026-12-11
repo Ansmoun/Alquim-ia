@@ -1,0 +1,76 @@
+# 📱 Aplicación Android — IA local con avatar (M1)
+
+APK nativo: **Kotlin + llama.cpp (JNI) + WebView del avatar**. Independiente de
+Termux. Los modelos, avatares, animaciones y reglas se agregan/quitan desde la
+propia app — **sin recompilar nunca** (ver `PRODUCTO.md`).
+
+## Estructura
+
+```
+android/
+├── setup.sh                  ← descarga llama.cpp v1.0.0 (una vez)
+├── settings.gradle.kts / build.gradle.kts / gradle.properties
+└── app/
+    ├── build.gradle.kts      ← Kotlin 2.0, AGP 8.7, arm64-v8a, CMake
+    └── src/main/
+        ├── AndroidManifest.xml
+        ├── cpp/
+        │   ├── CMakeLists.txt      ← enlaza con llama.cpp (v1.0.0, API C estable)
+        │   └── llama-jni.cpp       ← loadModel / completion (decode + samplers)
+        ├── java/com/spes/ia/
+        │   ├── MainActivity.kt     ← WebView + puente JS↔Kotlin + importador SAF
+        │   ├── engine/LlamaEngine.kt    ← binding JNI
+        │   ├── engine/ModelRegistry.kt  ← paquetes de modelo (data-driven)
+        │   └── rules/RuleEngine.kt      ← reglas "cuando → entonces" (reglas.json)
+        └── assets/www/index.html   ← avatar three-vrm + chat + panel de modelos
+```
+
+## Compilar (en el PC)
+
+Requisitos: Android Studio (o SDK 35 + NDK 27 + CMake 3.22.1) y JDK 17.
+
+```bash
+cd android
+./setup.sh                      # clona llama.cpp v1.0.0 en app/src/main/cpp/
+gradle wrapper                  # si no tienes wrapper: genera con gradle local
+./gradlew assembleDebug         # o abre la carpeta android/ en Android Studio y Run
+adb install app/build/outputs/apk/debug/app-debug.apk
+```
+
+Primer build descarga y compila llama.cpp (10–20 min en un PC modesto; luego
+va incremental).
+
+## Modelos (sin recompilar)
+
+1. Abre la app → ⚙ → **＋ Importar modelo (.gguf)** → elige el archivo
+   (selector de archivos del sistema; sin permisos de almacenamiento).
+2. El paquete queda en `files/modelos/<id>/` con su `manifest.json`
+   (editable: nombre, roles, contexto).
+3. **Activar** = cargar en el motor; **Quitar** = borrar paquete.
+
+Copia del teléfono, alternativa manual: `adb push modelo.gguf
+/storage/emulated/0/Android/data/com.spes.ia/files/modelos/<id>/`
+
+## Avatar y assets
+
+`assets/www/index.html` espera, junto a él (misma carpeta assets):
+`AvatarSample_A.vrm` e `idle.vrma` (están en `ai/avatar/` de este repo —
+cópalos a `android/app/src/main/assets/www/` antes de compilar, o sérvelos
+desde un paquete de avatar en M4).
+
+## Reglas
+
+`files/reglas.json` — se crea con reglas por defecto y se edita (M1: JSON;
+M4: editor visual). Formato:
+
+```json
+[ { "cuando": { "emocion": "happy" }, "entonces": { "anim": "saludo" } } ]
+```
+
+## Limitaciones M1 (conocidas, en roadmap)
+
+- Plantilla de chat fija ChatML (`<|im_start|>`) — M2 usa las plantillas
+  nativas de llama.cpp por modelo.
+- Sin streaming de tokens (la respuesta llega completa al final).
+- Un modelo activo a la vez (regla de RAM); multi-rol llega con M3/M4.
+- CDN para three.js en el primer arranque (M4: assets locales).
