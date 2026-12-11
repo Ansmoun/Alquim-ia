@@ -4,3 +4,4 @@ build/
 app/src/main/cpp/llama.cpp/
 app/src/main/assets/www/AvatarSample_A.vrm
 app/src/main/assets/www/idle.vrma
+.gradle/
