@@ -253,6 +253,7 @@ function refrescarEstado() {
   const s = Android.engineStatus();
   setStatus(STATUS_TXT[s] || s, s === 'listo');
 }
+window.onEngineStatus = (estado) => setStatus(STATUS_TXT[estado] || estado, estado === 'listo');
 
 const pending = {};
 let reqId = 0;
