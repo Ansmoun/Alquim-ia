@@ -26,7 +26,7 @@ std::string to_std(JNIEnv * env, jstring s) {
 
 extern "C" JNIEXPORT jlong JNICALL
 Java_com_spes_ia_engine_LlamaEngine_loadModel(
-        JNIEnv *, jobject, jstring jpath, jint context_size, jint threads) {
+        JNIEnv * env, jobject, jstring jpath, jint context_size, jint threads) {
     llama_backend_init();
     auto mparams = llama_model_default_params();
     mparams.n_gpu_layers = 0;
@@ -67,7 +67,7 @@ Java_com_spes_ia_engine_LlamaEngine_completion(
         return env->NewStringUTF("[error: tokenize]");
     }
 
-    llama_kv_cache_clear(session->ctx);
+    llama_memory_clear(llama_get_memory(session->ctx), 0);
     llama_batch batch = llama_batch_get_one(tokens.data(), (int32_t) tokens.size());
 
     llama_sampler * sampler = llama_sampler_chain_init(llama_sampler_chain_default_params());
@@ -81,7 +81,7 @@ Java_com_spes_ia_engine_LlamaEngine_completion(
         if (llama_vocab_is_eog(vocab, tok)) break;
         char pieza[256];
         const int n = llama_token_to_piece(
-            session->ctx, tok, pieza, sizeof(pieza), 0, true);
+            vocab, tok, pieza, sizeof(pieza), 0, true);
         if (n < 0) break;
         salida.append(pieza, (size_t) n);
         batch = llama_batch_get_one(&tok, 1);

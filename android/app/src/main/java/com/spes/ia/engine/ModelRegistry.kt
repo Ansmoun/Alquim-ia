@@ -5,7 +5,7 @@ import android.content.SharedPreferences
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
-import java.io.InputStream
+import java.io.OutputStream
 
 class ModelRegistry(context: Context) {
 
@@ -29,7 +29,7 @@ class ModelRegistry(context: Context) {
         return arr.toString()
     }
 
-    fun importar(nombreArchivo: String, abrir: (InputStream) -> Unit): Boolean {
+    fun importar(nombreArchivo: String, abrir: (OutputStream) -> Unit): Boolean {
         if (!nombreArchivo.endsWith(".gguf")) return false
         val id = nombreArchivo.removeSuffix(".gguf").replace(Regex("[^A-Za-z0-9._-]"), "_")
         val paquete = File(dir, id).apply { mkdirs() }
@@ -64,7 +64,7 @@ class ModelRegistry(context: Context) {
     }
 
     fun guardarRol(id: String, rol: String): Boolean {
-        val manifest = File(dir, id, "manifest.json")
+        val manifest = File(File(dir, id), "manifest.json")
         if (!manifest.exists()) return false
         return try {
             val obj = JSONObject(manifest.readText())
@@ -85,7 +85,7 @@ class ModelRegistry(context: Context) {
 
     fun contextoActivo(): Int {
         val id = prefs.getString("modelo_activo", null) ?: return 4096
-        val manifest = File(dir, id, "manifest.json")
+        val manifest = File(File(dir, id), "manifest.json")
         if (!manifest.exists()) return 4096
         return try { JSONObject(manifest.readText()).optInt("contexto", 4096) } catch (e: Exception) { 4096 }
     }
