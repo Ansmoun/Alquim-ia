@@ -1,6 +1,7 @@
 #include <jni.h>
 #include <string>
 #include <vector>
+#include <ctime>
 #include "llama.h"
 
 namespace {
@@ -19,6 +20,29 @@ std::string to_std(JNIEnv * env, jstring s) {
     const char * p = env->GetStringUTFChars(s, nullptr);
     std::string out(p ? p : "");
     env->ReleaseStringUTFChars(s, p);
+    return out;
+}
+
+// NewStringUTF exige UTF-8 modificado válido; CheckJNI aborta con bytes sueltos.
+std::string utf8_sano(const std::string & entrada) {
+    std::string out;
+    out.reserve(entrada.size());
+    for (size_t i = 0; i < entrada.size(); ) {
+        unsigned char c = (unsigned char) entrada[i];
+        size_t len = 0;
+        if (c < 0x80) len = 1;
+        else if ((c & 0xE0) == 0xC0) len = 2;
+        else if ((c & 0xF0) == 0xE0) len = 3;
+        else if ((c & 0xF8) == 0xF0) len = 4;
+        if (len == 0 || i + len > entrada.size()) break;
+        bool ok = true;
+        for (size_t j = 1; j < len; j++) {
+            if (((unsigned char) entrada[i + j] & 0xC0) != 0x80) { ok = false; break; }
+        }
+        if (!ok) break;
+        out.append(entrada, i, len);
+        i += len;
+    }
     return out;
 }
 
@@ -72,7 +96,11 @@ Java_com_spes_ia_engine_LlamaEngine_completion(
 
     llama_sampler * sampler = llama_sampler_chain_init(llama_sampler_chain_default_params());
     llama_sampler_chain_add(sampler, llama_sampler_init_temp(temperature));
-    llama_sampler_chain_add(sampler, llama_sampler_init_dist(1234));
+    llama_sampler_chain_add(sampler, llama_sampler_init_top_k(40));
+    llama_sampler_chain_add(sampler, llama_sampler_init_top_p(0.95f, 1));
+    llama_sampler_chain_add(sampler, llama_sampler_init_min_p(0.05f, 1));
+    llama_sampler_chain_add(sampler, llama_sampler_init_penalties(llama_vocab_n_tokens(vocab), 64, 1.1f, 0.0f, 0.0f));
+    llama_sampler_chain_add(sampler, llama_sampler_init_dist((uint32_t) time(nullptr)));
 
     std::string salida;
     for (int i = 0; i < max_tokens; i++) {
@@ -87,5 +115,6 @@ Java_com_spes_ia_engine_LlamaEngine_completion(
         batch = llama_batch_get_one(&tok, 1);
     }
     llama_sampler_free(sampler);
-    return env->NewStringUTF(salida.c_str());
+    if (salida.empty()) return env->NewStringUTF("[error: el motor no generó texto]");
+    return env->NewStringUTF(utf8_sano(salida).c_str());
 }

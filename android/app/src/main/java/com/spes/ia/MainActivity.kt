@@ -19,6 +19,7 @@ import com.spes.ia.voz.TtsManager
 import org.json.JSONArray
 import org.json.JSONObject
 import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicBoolean
 
 class MainActivity : Activity() {
 
@@ -29,6 +30,7 @@ class MainActivity : Activity() {
     private var stt: SttManager? = null
     private var micPendiente = false
     private val executor = Executors.newSingleThreadExecutor()
+    private val generando = AtomicBoolean(false)
     private var engineHandle: Long = 0L
     private var importTargetName: String? = null
 
@@ -156,6 +158,7 @@ class MainActivity : Activity() {
     inner class Bridge {
         @JavascriptInterface
         fun engineStatus(): String {
+            if (generando.get()) return "generando"
             val activo = registry.rutaModeloActivo()
             return when {
                 engineHandle != 0L -> "listo"
@@ -201,11 +204,18 @@ class MainActivity : Activity() {
                     if (estado != "listo") {
                         JSONObject().put("error", "motor no listo ($estado)")
                     } else {
+                        generando.set(true)
                         val prompt = construirPrompt(JSONArray(messagesJson))
                         val texto = LlamaEngine.completion(engineHandle, prompt, maxTokens, temperature)
-                        JSONObject().put("content", texto)
+                        generando.set(false)
+                        if (texto.isBlank()) {
+                            JSONObject().put("error", "el motor no generó texto")
+                        } else {
+                            JSONObject().put("content", texto)
+                        }
                     }
                 } catch (e: Exception) {
+                    generando.set(false)
                     JSONObject().put("error", e.message ?: "error del motor")
                 }
                 runOnUiThread {

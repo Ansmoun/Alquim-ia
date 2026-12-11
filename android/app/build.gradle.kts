@@ -18,7 +18,7 @@ android {
         }
         externalNativeBuild {
             cmake {
-                arguments += listOf("-DGGML_LLAMAFILE=OFF", "-DGGML_OPENMP=OFF", "-DGGML_BACKEND_DL=OFF")
+                arguments += listOf("-DGGML_LLAMAFILE=OFF", "-DGGML_OPENMP=OFF", "-DGGML_BACKEND_DL=OFF", "-DGGML_CPU_REPACK=OFF")
             }
         }
     }

@@ -283,7 +283,7 @@ function setStatus(text, ok) {
   $('status').classList.toggle('ok', !!ok);
 }
 const STATUS_TXT = { listo: 'motor listo', sin_modelo: 'sin modelo — importa uno en ⚙',
-  modelo_pendiente: 'modelo cargando…', error: 'error cargando modelo' };
+  modelo_pendiente: 'modelo cargando…', generando: 'escribiendo…', error: 'error cargando modelo' };
 
 function refrescarEstado() {
   if (!tieneBridge) { setStatus('sin puente nativo', false); return; }
@@ -324,7 +324,17 @@ async function send() {
         hour: '2-digit', minute: '2-digit' });
     const messages = [{ role: 'system', content: SYSTEM_PROMPT + ' Hoy es ' + fecha + '.' },
                       ...history.slice(-12)];
-    const resp = await bridgeChat(messages, 512, 0.7);
+    const t0 = performance.now();
+    const tic = setInterval(() => {
+      const s = Math.floor((performance.now() - t0) / 1000);
+      if (busy) div.textContent = '… (' + s + 's)';
+    }, 1000);
+    let resp;
+    try {
+      resp = await bridgeChat(messages, 256, 0.7);
+    } finally {
+      clearInterval(tic);
+    }
     if (resp.error) throw new Error(resp.error);
     let content = resp.content || '';
     const emo = content.match(/\[emoci[oó]n:\s*([a-záéíóúñ]+)\s*\]/i);
