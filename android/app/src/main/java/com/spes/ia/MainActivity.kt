@@ -180,22 +180,25 @@ class MainActivity : Activity() {
         }
 
     /** Decodifica la imagen elegida, la reescala y la guarda como fondo del avatar. */
-    private fun guardarFondoDesdeUri(uri: android.net.Uri): Boolean = try {
-        val opciones = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
-        contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, opciones) } ?: return false
-        var muestra = 1
-        while (maxOf(opciones.outWidth, opciones.outHeight) / (muestra * 2) >= 1440) muestra *= 2
-        val bmp = contentResolver.openInputStream(uri)?.use {
-            BitmapFactory.decodeStream(it, null, android.graphics.BitmapFactory.Options().apply { inSampleSize = muestra })
-        } ?: return false
-        FileOutputStream(File(filesDir, FONDO_USUARIO)).use { out ->
-            bmp.compress(android.graphics.Bitmap.CompressFormat.JPEG, 85, out)
+    private fun guardarFondoDesdeUri(uri: android.net.Uri): Boolean {
+        return try {
+            val opciones = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, opciones) }
+                ?: return false
+            var muestra = 1
+            while (maxOf(opciones.outWidth, opciones.outHeight) / (muestra * 2) >= 1440) muestra *= 2
+            val bmp = contentResolver.openInputStream(uri)?.use {
+                BitmapFactory.decodeStream(it, null, android.graphics.BitmapFactory.Options().apply { inSampleSize = muestra })
+            } ?: return false
+            FileOutputStream(File(filesDir, FONDO_USUARIO)).use { out ->
+                bmp.compress(android.graphics.Bitmap.CompressFormat.JPEG, 85, out)
+            }
+            bmp.recycle()
+            true
+        } catch (e: Exception) {
+            logDiag("ERROR fondo: ${e.message}")
+            false
         }
-        bmp.recycle()
-        true
-    } catch (e: Exception) {
-        logDiag("ERROR fondo: ${e.message}")
-        false
     }
 
     private fun archivosConfig(): File = File(filesDir, "config.json")
