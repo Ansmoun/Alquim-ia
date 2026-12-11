@@ -12,7 +12,7 @@ import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.Toast
-import com.spes.ia.engine.LlamaEngine
+import com.spes.ia.engine.LlamaServer
 import java.io.File
 import java.io.FileInputStream
 import java.io.FileOutputStream
@@ -23,11 +23,12 @@ import com.spes.ia.voz.SttManager
 import com.spes.ia.voz.TtsManager
 import org.json.JSONArray
 import org.json.JSONObject
+import java.net.HttpURLConnection
+import java.net.URL
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import java.util.concurrent.Executors
-import java.util.concurrent.atomic.AtomicBoolean
 
 class MainActivity : Activity() {
 
@@ -38,9 +39,8 @@ class MainActivity : Activity() {
     private var stt: SttManager? = null
     private var micPendiente = false
     private val executor = Executors.newSingleThreadExecutor()
-    private val generando = AtomicBoolean(false)
     @Volatile
-    private var engineHandle: Long = 0L
+    private var estadoServidor = "sin_modelo"
     @Volatile
     private var idCargado: String? = null
     private var importTargetName: String? = null
@@ -63,22 +63,6 @@ class MainActivity : Activity() {
         rules = RuleEngine(this)
         try { tts = TtsManager(this) { evaluarJs(it) } } catch (e: Throwable) { logDiag("TTS no disponible: ${e.message}") }
         try { stt = SttManager(this) { evaluarJs(it) } } catch (e: Throwable) { logDiag("STT no disponible: ${e.message}") }
-        LlamaEngine.escuchaTokens = { id, pieza ->
-            val json = JSONObject()
-            try {
-                json.put("id", id)
-                json.put("pieza", pieza)
-                evaluarJs("window.onChatToken && window.onChatToken(${json.toString()})")
-            } catch (_: Exception) { }
-        }
-        LlamaEngine.escuchaEstado = { id, estado ->
-            val json = JSONObject()
-            try {
-                json.put("id", id)
-                json.put("estado", estado)
-                evaluarJs("window.onChatEstado && window.onChatEstado(${json.toString()})")
-            } catch (_: Exception) { }
-        }
         logDiag("app iniciada (puente ${VERSION_PUENTE})")
 
         webView = WebView(this)
@@ -89,9 +73,14 @@ class MainActivity : Activity() {
         webView.webViewClient = object : WebViewClient() {
             override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean = false
             override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? {
+                // La página se sirve desde el origen del servidor (http://127.0.0.1:puerto)
+                // para que el chat sea same-origin: sin CORS, sin mixed content.
+                // Las rutas del API pasan al servidor real; el resto son assets locales.
                 if (request.url.host != HOST_ASSETS) return null
                 val ruta = request.url.path?.trimStart('/') ?: return null
                 if (ruta.isEmpty() || ruta.contains("..")) return null
+                if (ruta.startsWith("v1/") || ruta.startsWith("slots/") ||
+                    ruta == "health" || ruta == "props" || ruta == "metrics") return null
                 if (ruta == FONDO_USUARIO) {
                     val archivo = File(filesDir, FONDO_USUARIO)
                     if (!archivo.isFile) return null
@@ -142,7 +131,7 @@ class MainActivity : Activity() {
             }
         }
         webView.addJavascriptInterface(Bridge(), "Android")
-        webView.loadUrl("https://$HOST_ASSETS/index.html?v=$VERSION_PUENTE")
+        webView.loadUrl("http://$HOST_ASSETS:$PUERTO_SERVIDOR/index.html?v=$VERSION_PUENTE")
         setContentView(webView)
     }
 
@@ -177,31 +166,87 @@ class MainActivity : Activity() {
             if (idx >= 0 && c.moveToFirst()) c.getString(idx) else null
         }
 
-    /** Carga un GGUF en el motor. Retorna null si ok, o el mensaje de error. */
-    private fun cargarModelo(modelo: File): String? {
-        if (!LlamaEngine.cargar()) {
-            logDiag("ERROR: librería nativa spes-llama no disponible")
+    private fun archivosConfig(): File = File(filesDir, "config.json")
+
+    /** LlamaServer.viva() blindado: en Robolectric no hay nativa. */
+    private fun servidorViva(): Boolean = try {
+        LlamaServer.viva()
+    } catch (e: Throwable) {
+        logDiag("nativa no disponible: ${e.message}")
+        false
+    }
+
+    private fun leerConfig(): JSONObject {
+        val def = JSONObject()
+            .put("systemPrompt", "Eres Aria, una IA con avatar que vive en el teléfono del usuario. " +
+                "Responde en español, conciso y cálido. Puedes empezar tu respuesta con una etiqueta " +
+                "de emoción así: [emoción: happy|sad|angry|relaxed|surprised|neutral].")
+            .put("maxTokens", 512)
+            .put("temperature", 0.7)
+            .put("puerto", PUERTO_SERVIDOR)
+            .put("hilos", 4)
+        return try {
+            val json = JSONObject(archivosConfig().readText())
+            for (k in def.keys()) if (!json.has(k)) json.put(k, def.get(k))
+            json
+        } catch (e: Exception) { def }
+    }
+
+    /** GET /health del servidor embebido. null = sin conexión. */
+    private fun salud(puerto: Int): Int? = try {
+        val conn = URL("http://127.0.0.1:$puerto/health").openConnection() as HttpURLConnection
+        conn.connectTimeout = 1000
+        conn.readTimeout = 1000
+        try { conn.responseCode } finally { conn.disconnect() }
+    } catch (e: Exception) { null }
+
+    /** Arranca llama-server embebido con el modelo dado y espera /health. */
+    private fun arrancarServidor(modelo: File): String? {
+        val config = leerConfig()
+        val puerto = config.optInt("puerto", PUERTO_SERVIDOR)
+        val hilos = config.optInt("hilos", 4)
+        val contexto = registry.contextoDe(modelo)
+        logDiag("iniciando servidor embebido con ${modelo.name}…")
+        runOnUiThread { webView.evaluateJavascript("window.onEngineStatus('cargando')", null) }
+        if (servidorViva()) {
+            LlamaServer.detener()
+            val t0 = System.currentTimeMillis()
+            while (LlamaServer.viva() && System.currentTimeMillis() - t0 < 15000) {
+                Thread.sleep(150)
+            }
+        }
+        val codigo = try {
+            LlamaServer.arrancar(arrayOf(
+                "--host", "127.0.0.1",
+                "--port", puerto.toString(),
+                "-m", modelo.absolutePath,
+                "-c", contexto.toString(),
+                "-t", hilos.toString(),
+                "-ngl", "0",
+                "-nr",
+                "--metrics",
+                "--alias", registry.nombreDe(registry.idDe(modelo)),
+            ))
+        } catch (e: Throwable) {
+            logDiag("ERROR nativo arrancar: ${e.javaClass.simpleName}: ${e.message}")
             return "librería nativa no disponible"
         }
-        logDiag("cargando modelo ${modelo.name}…")
-        runOnUiThread { webView.evaluateJavascript("window.onEngineStatus('cargando')", null) }
-        val t0 = System.currentTimeMillis()
-        val h = try {
-            LlamaEngine.loadModel(modelo.absolutePath, registry.contextoDe(modelo), 4)
-        } catch (e: Throwable) {
-            logDiag("ERROR nativo loadModel: ${e.javaClass.simpleName}: ${e.message}")
-            0L
+        if (codigo != 0) return "el servidor ya está en marcha ($codigo)"
+        val t1 = System.currentTimeMillis()
+        while (System.currentTimeMillis() - t1 < 60000) {
+            if (!servidorViva()) {
+                logDiag("ERROR: el servidor terminó durante la carga")
+                return "el servidor terminó durante la carga del modelo"
+            }
+            val s = salud(puerto)
+            if (s != null && s < 500) {
+                logDiag("servidor listo en ${(System.currentTimeMillis() - t1) / 1000.0}s (${modelo.name})")
+                return null
+            }
+            Thread.sleep(300)
         }
-        val dt = System.currentTimeMillis() - t0
-        return if (h != 0L) {
-            engineHandle = h
-            idCargado = registry.idDe(modelo)
-            logDiag("modelo listo en ${dt / 1000.0}s (${modelo.name})")
-            null
-        } else {
-            logDiag("ERROR: loadModel devolvió null (${modelo.name})")
-            "no se pudo cargar el modelo"
-        }
+        logDiag("ERROR: timeout esperando /health")
+        return "el servidor no respondió a tiempo"
     }
 
     fun cargarModeloActivo(onDone: (String) -> Unit) {
@@ -210,16 +255,19 @@ class MainActivity : Activity() {
                 val modelo = registry.rutaModeloActivo()
                 when {
                     modelo == null -> "sin_modelo"
-                    engineHandle != 0L -> "listo"
                     else -> {
-                        val err = cargarModelo(modelo)
-                        if (err == null) "listo" else "error"
+                        val err = arrancarServidor(modelo)
+                        if (err == null) {
+                            idCargado = registry.idDe(modelo)
+                            "listo"
+                        } else "error"
                     }
                 }
             } catch (e: Throwable) {
                 logDiag("ERROR cargando modelo: ${e.javaClass.simpleName}: ${e.message}")
                 "error"
             }
+            estadoServidor = respuesta
             runOnUiThread { onDone(respuesta) }
         }
     }
@@ -229,15 +277,7 @@ class MainActivity : Activity() {
         fun version(): String = VERSION_PUENTE
 
         @JavascriptInterface
-        fun engineStatus(): String {
-            if (generando.get()) return "generando"
-            val activo = registry.rutaModeloActivo()
-            return when {
-                engineHandle != 0L -> "listo"
-                activo == null -> "sin_modelo"
-                else -> "modelo_pendiente"
-            }
-        }
+        fun engineStatus(): String = estadoServidor
 
         @JavascriptInterface
         fun diagnostico(): String {
@@ -247,11 +287,13 @@ class MainActivity : Activity() {
                 synchronized(diagnostico) { for (l in diagnostico) logs.put(l) }
                 out.put("logs", logs)
                 out.put("puente", VERSION_PUENTE)
-                out.put("estado", engineStatus())
+                out.put("estado", estadoServidor)
                 val activo = registry.rutaModeloActivo()
                 out.put("modelo", activo?.name ?: JSONObject.NULL)
                 out.put("modelo_cargado", idCargado ?: JSONObject.NULL)
                 out.put("contexto", registry.contextoActivo())
+                out.put("servidor_vivo", servidorViva())
+                out.put("puerto", leerConfig().optInt("puerto", PUERTO_SERVIDOR))
                 out.put("ultimas_metricsas", ultimoRendimiento)
             } catch (_: Exception) { }
             return out.toString()
@@ -265,16 +307,29 @@ class MainActivity : Activity() {
         }
 
         @JavascriptInterface
+        fun getConfig(): String = leerConfig().toString()
+
+        @JavascriptInterface
+        fun guardarConfig(json: String): Boolean = try {
+            val entrada = JSONObject(json)
+            val actual = leerConfig()
+            for (k in entrada.keys()) actual.put(k, entrada.get(k))
+            archivosConfig().writeText(actual.toString())
+            true
+        } catch (e: Exception) {
+            logDiag("ERROR config: ${e.message}")
+            false
+        }
+
+        @JavascriptInterface
         fun listModels(): String = registry.list()
 
         @JavascriptInterface
         fun activarModelo(id: String): Boolean = registry.activar(id).also { ok ->
             if (ok) {
                 executor.execute {
-                    LlamaEngine.freeModel(engineHandle)
-                    engineHandle = 0L
                     idCargado = null
-                    logDiag("modelo cambiado, descargando motor…")
+                    logDiag("modelo cambiado, reiniciando servidor…")
                     cargarModeloActivo { estado ->
                         runOnUiThread { webView.evaluateJavascript("window.onEngineStatus('$estado')", null) }
                     }
@@ -305,121 +360,6 @@ class MainActivity : Activity() {
         @JavascriptInterface
         fun quitarFondo() {
             try { File(filesDir, FONDO_USUARIO).delete() } catch (_: Exception) { }
-        }
-
-        @JavascriptInterface
-        fun cancelarChat() {
-            if (generando.get()) {
-                LlamaEngine.cancelar()
-                logDiag("generación cancelada por el usuario")
-            }
-        }
-
-        @JavascriptInterface
-        fun chat(id: String, messagesJson: String, maxTokens: Int, temperature: Float) {
-            chatRol(id, messagesJson, maxTokens, temperature, "auto")
-        }
-
-        @JavascriptInterface
-        fun chatRol(id: String, messagesJson: String, maxTokens: Int, temperature: Float, rol: String) {
-            executor.execute {
-                val respuesta = JSONObject()
-                try {
-                    // Rol → modelo: coordinador (rápido, juegos/reacciones) o
-                    // cerebro (conversación compleja). Sin modelo con ese rol se
-                    // usa el activo. Solo un modelo importado = sin cambios.
-                    val textoUsuario = try {
-                        val arr = JSONArray(messagesJson)
-                        var t = ""
-                        for (i in arr.length() - 1 downTo 0) {
-                            if (arr.getJSONObject(i).optString("role") == "user") {
-                                t = arr.getJSONObject(i).optString("content"); break
-                            }
-                        }
-                        t
-                    } catch (e: Exception) { "" }
-                    val rolResuelto = when (rol) {
-                        "coordinador", "cerebro" -> rol
-                        else -> if (messagesJson.length > 900 || textoUsuario.length > 140) "cerebro" else "coordinador"
-                    }
-                    var modelo = registry.modeloConRol(rolResuelto) ?: registry.rutaModeloActivo()
-                    if (modelo == null) {
-                        respuesta.put("error", "No hay modelo cargado: importa un .gguf en ⚙ → Modelos")
-                    } else {
-                        val idPedido = registry.idDe(modelo)
-                        if (engineHandle == 0L || idCargado != idPedido) {
-                            if (engineHandle != 0L) {
-                                logDiag("cambio por rol '$rolResuelto': ${idCargado ?: "?"} → ${registry.nombreDe(idPedido)}")
-                                LlamaEngine.freeModel(engineHandle)
-                                engineHandle = 0L
-                                idCargado = null
-                            }
-                            val err = cargarModelo(modelo)
-                            if (err != null) respuesta.put("error", err)
-                        }
-                        if (!respuesta.has("error")) {
-                            generando.set(true)
-                            // Recorte de historial: system primero, últimos 14 mensajes.
-                            val mensajes = JSONArray(messagesJson)
-                            val recortado = JSONArray()
-                            val sistema = mensajes.length() > 0 &&
-                                mensajes.getJSONObject(0).optString("role") == "system"
-                            if (sistema) recortado.put(mensajes.getJSONObject(0))
-                            val desde = maxOf(if (sistema) 1 else 0, mensajes.length() - 14)
-                            for (i in desde until mensajes.length()) recortado.put(mensajes.getJSONObject(i))
-                            val roles = ArrayList<String>(recortado.length())
-                            val contenidos = ArrayList<String>(recortado.length())
-                            for (i in 0 until recortado.length()) {
-                                val m = recortado.getJSONObject(i)
-                                roles.add(m.optString("role", "user"))
-                                contenidos.add(m.optString("content", ""))
-                            }
-                            logDiag("chat: ${roles.size} mensajes al motor (rol $rolResuelto, modelo ${registry.nombreDe(idPedido)})")
-                            try {
-                                val bruto = LlamaEngine.completion(
-                                    engineHandle, id,
-                                    roles.toTypedArray(), contenidos.toTypedArray(),
-                                    maxTokens, temperature)
-                                val json = JSONObject(bruto)
-                                if (json.has("error")) {
-                                    respuesta.put("error", json.getString("error"))
-                                    logDiag("chat: error del motor: ${json.getString("error")}")
-                                } else {
-                                    val texto = json.optString("texto", "")
-                                    val tokens = json.optInt("tokens", 0)
-                                    val ms = json.optLong("ms", 0)
-                                    val primerMs = json.optLong("primer_ms", ms)
-                                    if (tokens > 0 && ms > 0) {
-                                        ultimoRendimiento.put("tokens", tokens)
-                                        ultimoRendimiento.put("ms", ms)
-                                        ultimoRendimiento.put("tps", String.format(Locale.US, "%.1f", tokens * 1000.0 / ms))
-                                    }
-                                    logDiag("chat: $tokens tokens en ${ms / 1000.0}s " +
-                                        "(prompt ${json.optInt("prompt_n", -1)} tok, cache ${json.optInt("cache_n", 0)}, " +
-                                        "primer token: ${primerMs}ms, plantilla: ${json.optString("plantilla", "?")})")
-                                    respuesta.put("content", texto)
-                                    respuesta.put("tokens", tokens)
-                                    respuesta.put("ms", ms)
-                                    respuesta.put("primer_ms", primerMs)
-                                    respuesta.put("prompt_n", json.optInt("prompt_n", 0))
-                                    respuesta.put("cache_n", json.optInt("cache_n", 0))
-                                    respuesta.put("plantilla", json.optString("plantilla", ""))
-                                    respuesta.put("modelo", registry.nombreDe(idPedido))
-                                }
-                            } finally {
-                                generando.set(false)
-                            }
-                        }
-                    }
-                } catch (e: Throwable) {
-                    respuesta.put("error", e.message ?: "error del motor (${e.javaClass.simpleName})")
-                    logDiag("chat: excepción: ${e.javaClass.simpleName}: ${e.message}")
-                }
-                runOnUiThread {
-                    webView.evaluateJavascript(
-                        "window.onChatResult('$id', ${respuesta.toString()})", null)
-                }
-            }
         }
 
         @JavascriptInterface
@@ -485,7 +425,7 @@ class MainActivity : Activity() {
     }
 
     override fun onDestroy() {
-        LlamaEngine.escuchaTokens = null
+        try { LlamaServer.detener() } catch (_: Throwable) { }
         tts?.liberar()
         stt?.liberar()
         super.onDestroy()
@@ -494,8 +434,9 @@ class MainActivity : Activity() {
     companion object {
         private const val REQ_IMPORT = 1001
         private const val REQ_MIC = 1002
-        private const val HOST_ASSETS = "appassets.local"
-        const val VERSION_PUENTE = "4.3.0"
+        private const val HOST_ASSETS = "127.0.0.1"
+        const val VERSION_PUENTE = "5.0.0"
         const val FONDO_USUARIO = "fondo-usuario.jpg"
+        const val PUERTO_SERVIDOR = 8741
     }
 }

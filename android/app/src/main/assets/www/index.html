@@ -274,6 +274,7 @@
   </div>
   <div id="tabs">
     <button data-tab="modelos" class="on">Modelos</button>
+    <button data-tab="aria">Aria</button>
     <button data-tab="voz">Voz</button>
     <button data-tab="anim">Anim</button>
     <button data-tab="fondo">Fondo</button>
@@ -289,6 +290,18 @@
       <h3>Motor</h3>
       <button class="mini" id="recargar-motor" style="align-self:flex-start">↻ Cargar modelo activo</button>
       <div class="nota">Emociones → gestos automáticos activos.</div>
+    </div>
+
+    <div class="panel" id="tab-aria">
+      <h3>Personalidad</h3>
+      <div class="nota">System prompt de la IA. Edítalo aquí — no hay nada fijado en el código.</div>
+      <textarea id="aria-prompt" rows="7" style="width:100%;box-sizing:border-box;background:#14141e;color:#eee;border:1px solid #2a2a3a;border-radius:10px;padding:10px;font-size:13px;"></textarea>
+      <div style="display:flex;gap:14px;margin-top:8px;">
+        <label style="font-size:12.5px;">Máx. tokens <input type="number" id="aria-max" min="64" max="4096" value="512" style="width:72px;"></label>
+        <label style="font-size:12.5px;">Temp <input type="number" id="aria-temp" min="0" max="2" step="0.1" value="0.7" style="width:60px;"></label>
+      </div>
+      <button class="mini" id="aria-guardar" style="align-self:flex-start;margin-top:8px;">Guardar</button>
+      <div class="nota" id="aria-estado"></div>
     </div>
 
     <div class="panel" id="tab-voz">
@@ -366,7 +379,16 @@ const ANIMS = [
   { id:'thinking',   file:'thinking.vrma',   label:'Pensando' },
 ];
 
-const SYSTEM_PROMPT = `Eres Aria, una IA con avatar que vive en el teléfono del usuario. Responde SIEMPRE empezando con una etiqueta de emoción con este formato exacto: [emoción: happy|sad|angry|relaxed|surprised|neutral]. Después responde en español, conciso y cálido.`;
+/* configuración data-driven (editada en la pestaña Aria, guardada en config.json) */
+let CONFIG = {
+  systemPrompt: 'Eres Aria, una IA con avatar que vive en el teléfono del usuario. ' +
+    'Responde en español, conciso y cálido. Puedes empezar tu respuesta con una etiqueta ' +
+    'de emoción así: [emoción: happy|sad|angry|relaxed|surprised|neutral].',
+  maxTokens: 512, temperature: 0.7, puerto: 8741,
+};
+if (window.Android) {
+  try { const c = JSON.parse(Android.getConfig()); Object.assign(CONFIG, c); } catch (e) { }
+}
 
 const tieneBridge = typeof Android !== 'undefined';
 const $ = (id) => document.getElementById(id);
@@ -642,38 +664,92 @@ const ctxJuego = {
 };
 let ctxActivo = ctxPrincipal;
 
-function bridgeChat(id, messages, maxTokens, temperature, rol) {
-  Android.chatRol(id, JSON.stringify(messages), maxTokens, temperature, rol || 'auto');
-}
-window.onChatResult = (id, json) => {
-  const r = pending[id];
-  if (r) { delete pending[id]; r(json); }
-};
-window.onChatEstado = (json) => {
-  try { if (typeof json === 'string') json = JSON.parse(json); } catch (e) { return; }
-  if (!streaming || streaming.id !== json.id) return;
-  const txt = json.estado || '';
-  for (const eid of ['estado-escribiendo', 'estado-escribiendo-juego']) {
-    const el = $(eid);
-    if (el) el.textContent = txt;
+/* transporte: HTTP local contra llama-server embebido (SSE, streaming) */
+let controladorChat = null;
+
+async function bridgeChat(id, messages, maxTokens, temperature) {
+  const res = { content: '', tokens: 0, ms: 0, primer_ms: 0, prompt_n: 0, cache_n: 0, modelo: '' };
+  const marcarEstado = (txt) => {
+    for (const eid of ['estado-escribiendo', 'estado-escribiendo-juego']) {
+      const el = $(eid);
+      if (el) el.textContent = txt;
+    }
+  };
+  try {
+    controladorChat = new AbortController();
+    const r = await fetch('/v1/chat/completions', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ model: 'local', messages,
+        max_tokens: maxTokens, temperature: temperature, stream: true }),
+      signal: controladorChat.signal,
+    });
+    if (!r.ok) {
+      if (pending[id]) pending[id]({ error: 'el servidor respondió HTTP ' + r.status });
+      controladorChat = null;
+      return;
+    }
+    const lector = r.body.getReader();
+    const dec = new TextDecoder();
+    let buf = '';
+    const t0 = performance.now();
+    let nt = 0;
+    while (true) {
+      const { done, value } = await lector.read();
+      if (done) break;
+      buf += dec.decode(value, { stream: true });
+      let idx;
+      while ((idx = buf.indexOf('\n')) >= 0) {
+        const linea = buf.slice(0, idx).trim();
+        buf = buf.slice(idx + 1);
+        if (!linea.startsWith('data:')) continue;
+        const datos = linea.slice(5).trim();
+        if (datos === '[DONE]') continue;
+        let obj;
+        try { obj = JSON.parse(datos); } catch (e) { continue; }
+        const delta = obj.choices && obj.choices[0] && obj.choices[0].delta && obj.choices[0].delta.content;
+        if (delta) {
+          if (nt === 0) res.primer_ms = Math.round(performance.now() - t0);
+          res.content += delta;
+          nt++;
+          if (streaming && streaming.id === id) {
+            streaming.acumulado = res.content;
+            let visible = res.content;
+            const emo = visible.match(/\[emoci[oó]n:\s*[a-záéíóúñ]+\s*\]/i);
+            if (emo) visible = visible.replace(emo[0], '');
+            streaming.div.textContent = visible;
+            if (!ttsActive) mouthOpen = 0.15 + Math.abs(Math.sin(performance.now() / 80)) * 0.3;
+            streaming.cont.scrollTop = streaming.cont.scrollHeight;
+          }
+          const dt = (performance.now() - t0) / 1000;
+          if (dt > 0.3) marcarEstado('generando · ' + (nt / dt).toFixed(1) + ' tok/s');
+        }
+        if (obj.timings) {
+          res.tokens = obj.timings.predicted_n || nt;
+          res.ms = obj.timings.predicted_ms || 0;
+          res.prompt_n = obj.timings.prompt_n || 0;
+          res.cache_n = obj.timings.cache_n || 0;
+        }
+        if (obj.model) res.modelo = obj.model;
+      }
+    }
+    if (nt > 0 && res.ms === 0) res.ms = Math.round(performance.now() - t0);
+    if (pending[id]) pending[id](res);
+  } catch (e) {
+    if (e && e.name === 'AbortError') {
+      if (pending[id]) pending[id]({ content: res.content, tokens: 0, ms: 0, cancelada: true });
+    } else {
+      if (pending[id]) pending[id]({ error: 'sin conexión con el servidor local: ' + (e.message || e) });
+    }
+  } finally {
+    controladorChat = null;
   }
-};
-window.onChatToken = (json) => {
-  try { if (typeof json === 'string') json = JSON.parse(json); } catch (e) { return; }
-  if (!streaming || streaming.id !== json.id) return;
-  streaming.acumulado += json.pieza || '';
-  let visible = streaming.acumulado;
-  const emo = visible.match(/\[emoci[oó]n:\s*[a-záéíóúñ]+\s*\]/i);
-  if (emo) visible = visible.replace(emo[0], '');
-  streaming.div.textContent = visible;
-  if (!ttsActive) mouthOpen = 0.15 + Math.abs(Math.sin(performance.now() / 80)) * 0.3;
-  streaming.cont.scrollTop = streaming.cont.scrollHeight;
-};
+}
 
 let busy = false;
 async function sendCtx(ctx) {
   if (busy) {
-    if (tieneBridge) Android.cancelarChat();
+    if (controladorChat) controladorChat.abort();
     return;
   }
   if (!tieneBridge) {
@@ -738,16 +814,19 @@ async function sendCtx(ctx) {
   };
   pending[idPromesa] = resolver;
 
-  const fecha = new Date().toLocaleDateString('es-ES',
-    { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric',
-      hour: '2-digit', minute: '2-digit' });
-  let system = SYSTEM_PROMPT + ' Hoy es ' + fecha + '.';
+  let system = CONFIG.systemPrompt;
+  if (/fecha|d[ií]a\b|hora\b|hoy\b|cu[aá]ndo|a[nñ]o\b|mes\b|semana/i.test(text)) {
+    const fecha = new Date().toLocaleDateString('es-ES',
+      { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric',
+        hour: '2-digit', minute: '2-digit' });
+    system += ' Hoy es ' + fecha + '.';
+  }
   if (ctx.esJuego) {
     system += ` Están jugando una partida de ${JUEGOS_NOMBRES[ctx.juego] || ctx.juego} juntos. ${ctx.resumen} Reacciona a la partida y a lo que diga el usuario, con frases cortas y con personalidad.`;
   }
   const messages = [{ role: 'system', content: system },
                     ...ctx.historial.slice(-12)];
-  bridgeChat(idPromesa, messages, 256, 0.7, ctx.esJuego ? 'coordinador' : 'auto');
+  bridgeChat(idPromesa, messages, CONFIG.maxTokens || 512, CONFIG.temperature || 0.7);
 }
 
 $('send').addEventListener('click', () => sendCtx(ctxPrincipal));
@@ -761,9 +840,7 @@ function comentarJuego(promptUser) {
   const idPromesa = 'r' + (++reqId);
   const cont = ctxJuego.messages;
   const div = addMsgEn(cont, 'bot', '');
-  const fecha = new Date().toLocaleDateString('es-ES',
-    { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
-  const system = SYSTEM_PROMPT + ' Hoy es ' + fecha + `. Están jugando una partida de ${JUEGOS_NOMBRES[ctxJuego.juego] || ctxJuego.juego} juntos. ${ctxJuego.resumen} Haz UN comentario muy corto (máx 12 palabras) y con personalidad sobre la situación. No preguntes nada.`;
+  const system = CONFIG.systemPrompt + `. Están jugando una partida de ${JUEGOS_NOMBRES[ctxJuego.juego] || ctxJuego.juego} juntos. ${ctxJuego.resumen} Haz UN comentario muy corto (máx 12 palabras) y con personalidad sobre la situación. No preguntes nada.`;
   pending[idPromesa] = (resp) => {
     if (resp.error) { div.remove(); return; }
     let content = resp.content || '';
@@ -778,7 +855,7 @@ function comentarJuego(promptUser) {
   };
   bridgeChat(idPromesa,
     [{ role: 'system', content: system },
-     { role: 'user', content: promptUser }], 80, 0.9, 'coordinador');
+     { role: 'user', content: promptUser }], 80, 0.9);
 }
 
 /* juegos: eventos desde los iframes */
@@ -889,20 +966,6 @@ function renderModelos() {
     div.innerHTML = `<div class="fila"><span class="nombre">${escapeHtml(m.nombre)}</span>
       ${m.activo ? '<span style="color:var(--ok);font-size:11px">ACTIVO</span>' : ''}</div>
       <div class="roles">${escapeHtml((m.roles||[]).filter(r => r !== 'chat').join(', ') || 'sin rol')} · ${escapeHtml(m.gguf || 'sin .gguf')}</div>`;
-    const filaRoles = document.createElement('div');
-    filaRoles.className = 'fila';
-    for (const rol of ['coordinador', 'cerebro']) {
-      const b = document.createElement('button');
-      const tiene = (m.roles || []).includes(rol);
-      b.className = 'mini' + (tiene ? ' del' : '');
-      b.textContent = (tiene ? '✓ ' : '') + rol;
-      b.onclick = () => {
-        if (tiene) Android.quitarRol(m.id, rol); else Android.asignarRol(m.id, rol);
-        renderModelos();
-      };
-      filaRoles.appendChild(b);
-    }
-    div.appendChild(filaRoles);
     const fila = document.createElement('div');
     fila.className = 'fila';
     if (!m.activo) {
@@ -930,6 +993,28 @@ document.querySelectorAll('#tabs button').forEach((b) => {
     if (b.dataset.tab === 'diag') renderDiag();
   });
 });
+
+/* personalidad (config.json, editable sin recompilar) */
+if (tieneBridge) {
+  const sp = $('aria-prompt'), mt = $('aria-max'), tp = $('aria-temp');
+  try {
+    const c = JSON.parse(Android.getConfig());
+    sp.value = c.systemPrompt || '';
+    mt.value = c.maxTokens || 512;
+    tp.value = c.temperature || 0.7;
+  } catch (e) { }
+  $('aria-guardar').onclick = () => {
+    const ok = Android.guardarConfig(JSON.stringify({
+      systemPrompt: sp.value,
+      maxTokens: parseInt(mt.value, 10) || 512,
+      temperature: parseFloat(tp.value) || 0.7,
+    }));
+    CONFIG.systemPrompt = sp.value;
+    CONFIG.maxTokens = parseInt(mt.value, 10) || 512;
+    CONFIG.temperature = parseFloat(tp.value) || 0.7;
+    $('aria-estado').textContent = ok ? 'guardado ✓ (aplica en el próximo mensaje)' : 'error al guardar';
+  };
+}
 
 function renderDiag() {
   if (!tieneBridge) { $('diag').textContent = 'sin puente nativo'; return; }

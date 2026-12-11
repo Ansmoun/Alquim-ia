@@ -1,42 +1,49 @@
 // Mock del puente Android (fiel a MainActivity.kt) para pruebas E2E del WebView.
 // Se inyecta con add_init_script antes de que corra el módulo de index.html.
-// Configurable con window.__mockConfig = { modoChat: 'ok'|'error'|'mudo', cancelable: bool }
+// El chat NO pasa por el puente: la UI habla por HTTP con un llama-server
+// simulado (ServidorChat en webtest.py) cuyo puerto llega en window.__mockPuerto.
 (function () {
-  const cfg = Object.assign({ modoChat: 'ok', cancelable: true }, window.__mockConfig || {});
   let estado = 'modelo_pendiente';
-  let reqId = 0;
-  let cancelado = false;
-  const historial = [];
   const llamadas = { ttsHablar: [], ttsConfigurar: [], ttsFin: 0, sttIniciar: 0, sttParar: 0,
-    activar: [], quitar: [], cancelarChat: 0, tokens: [],
-    guardarFondo: [], quitarFondo: 0 };
-  let fondoGuardado = null;
-
+    activar: [], quitar: [], guardarFondo: [], quitarFondo: 0,
+    guardarConfig: [], cargarModelo: 0 };
   const responder = (expr) => { try { eval(expr); } catch (e) { console.error('mock bridge', e, expr); } };
 
   window.Android = {
-    version() { return '4.0.0-mock'; },
+    version() { return '5.0.0-mock'; },
     engineStatus() { return estado; },
     diagnostico() {
       return JSON.stringify({
-        puente: '4.0.0-mock',
+        puente: '5.0.0-mock',
         estado: estado,
         modelo: estado === 'sin_modelo' ? null : 'LFM2.5-1.2B-Instruct-Q4_K_M.gguf',
         contexto: 4096,
+        servidor_vivo: estado === 'listo',
+        puerto: window.__mockPuerto || 8741,
         ultimas_metricsas: { tokens: 18, ms: 1500, tps: '12.0' },
-        logs: ['[00:00:00] app iniciada (puente 4.0.0-mock)', '[00:00:01] modelo listo en 1.2s']
+        logs: ['[00:00:00] app iniciada (puente 5.0.0-mock)', '[00:00:01] servidor listo en 1.2s']
       });
     },
     cargarModelo() {
+      llamadas.cargarModelo++;
       setTimeout(() => { estado = 'listo'; responder("window.onEngineStatus && window.onEngineStatus('listo')"); }, 300);
+    },
+    getConfig() {
+      return JSON.stringify({
+        systemPrompt: 'Eres Aria, una IA local de pruebas.',
+        maxTokens: 512, temperature: 0.7, puerto: window.__mockPuerto || 8741,
+      });
+    },
+    guardarConfig(json) {
+      llamadas.guardarConfig.push(json);
+      return true;
     },
     listModels() {
       return JSON.stringify([
         { id: 'lfm25', nombre: 'LFM2.5-1.2B-Instruct-Q4_K_M', activo: true, roles: ['coordinador'], gguf: 'LFM2.5-1.2B-Instruct-Q4_K_M.gguf' },
-        { id: 'qwen35', nombre: 'Qwen3.5-4B', activo: false, roles: ['cerebro'], gguf: 'sin .gguf' }
+        { id: 'qwen35', nombre: 'Qwen3.5-4B', activo: false, roles: [], gguf: 'sin .gguf' }
       ]);
     },
-    quitarRol(id, rol) { return true; },
     activarModelo(id) {
       llamadas.activar.push(id);
       setTimeout(() => { estado = 'listo'; responder("window.onEngineStatus && window.onEngineStatus('listo')"); }, 200);
@@ -44,53 +51,12 @@
     },
     quitarModelo(id) { llamadas.quitar.push(id); return true; },
     asignarRol(id, rol) { return true; },
+    quitarRol(id, rol) { return true; },
     guardarFondo(dataUrl) {
       llamadas.guardarFondo.push(String(dataUrl).length);
-      fondoGuardado = '/fondo-usuario.jpg';
-      return fondoGuardado;
+      return '/fondo-usuario.jpg';
     },
-    quitarFondo() { llamadas.quitarFondo++; fondoGuardado = null; },
-    cancelarChat() {
-      llamadas.cancelarChat++;
-      if (cfg.cancelable) {
-        cancelado = true;
-        const id = 'r' + reqId;
-        setTimeout(() => responder('window.onChatResult && window.onChatResult(' + JSON.stringify(id) +
-          ', ' + JSON.stringify({ error: 'cancelado' }) + ')'), 60);
-      }
-    },
-    chatRol(id, messagesJson, maxTokens, temperature, rol) {
-      llamadas.rol = llamadas.rol || [];
-      llamadas.rol.push(rol || 'auto');
-      return window.Android.chat(id, messagesJson, maxTokens, temperature);
-    },
-    chat(id, messagesJson, maxTokens, temperature) {
-      historial.push(JSON.parse(messagesJson));
-      reqId++;
-      if (cfg.modoChat === 'error') {
-        setTimeout(() => responder('window.onChatResult && window.onChatResult(' + JSON.stringify(id) +
-          ', ' + JSON.stringify({ error: 'motor no listo (sin_modelo)' }) + ')'), 200);
-        return;
-      }
-      if (cfg.modoChat === 'mudo') return;
-      const piezas = ['[emoción: happy] ', '¡Hola! ', 'Soy tu asistente ', 'local respondiendo ', 'desde el motor simulado.'];
-      piezas.forEach((pieza, i) => {
-        setTimeout(() => {
-          llamadas.tokens.push(pieza);
-          responder('window.onChatToken && window.onChatToken(' +
-            JSON.stringify({ id: id, pieza: pieza }) + ')');
-        }, 80 + i * 90);
-      });
-      setTimeout(() => {
-        if (cancelado) return;
-        const msg = JSON.stringify({
-          content: '[emoción: happy] ¡Hola! Soy tu asistente local respondiendo desde el motor simulado.',
-          tokens: 18, ms: 1500, primer_ms: 380, prompt_n: 42, cache_n: 17,
-          plantilla: 'gguf', modelo: 'LFM2.5-1.2B-Instruct-Q4_K_M'
-        });
-        responder('window.onChatResult && window.onChatResult(' + JSON.stringify(id) + ', ' + msg + ')');
-      }, 250 + piezas.length * 90);
-    },
+    quitarFondo() { llamadas.quitarFondo++; },
     ruleTrigger(tipo, valor) { return '[]'; },
     leerReglas() { return JSON.stringify({ emocion: { feliz: '[]' } }); },
     escribirReglas(json) { return true; },
@@ -130,7 +96,7 @@
     sttParar() { llamadas.sttParar++; }
   };
 
-  window.__mockBridge = { historial, llamadas };
+  window.__mockBridge = { llamadas };
 
   [150, 500, 1000].forEach((t) =>
     setTimeout(() => responder('window.onTtsListo && window.onTtsListo(true)'), t));

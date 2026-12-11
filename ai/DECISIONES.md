@@ -299,3 +299,62 @@ github.com/mybigday/llama.rn `cpp/rn-llama.cpp` (usado por PocketPal AI y Chatte
 - **Pendiente crítico**: verificación en el teléfono del chat (12.5 tok/s medidos
   en Termux deben verse en streaming dentro de la app), animaciones sin T-pose,
   fondos y juegos.
+
+---
+
+## D15 (2026-12-11) — v5: motor = llama-server embebido, transporte = HTTP local (reconstrucción sobre módulos OSS)
+
+Decisión del usuario tras v4.3 ("las fallas vienen de programar desde 0... reemplázalo
+por módulos ya hechos"): tirar el motor JNI propio y usar el servidor de llama.cpp tal
+cual existe upstream. **Nada de inferencia propia queda en el repo.**
+
+### Arquitectura nueva (patrón ChatterUI / micklab "LLM AI Server" / llama-server)
+
+- **Motor**: `llama-server-impl` (target upstream de `tools/server`, "reusable by app")
+  lanzado en un hilo del proceso vía JNI shim mínimo (`cpp/spes-server.cpp`, ~80 líneas):
+  `arrancar(argv)` / `detener()` (SIGINT → apagado limpio, handlers upstream) / `viva()`.
+  Flags CMake: `LLAMA_BUILD_TOOLS/SERVER=ON`, `LLAMA_BUILD_UI=OFF`,
+  `LLAMA_USE_PREBUILT_UI=OFF` (sin descargas en build), `LLAMA_OPENSSL/CURL=OFF`.
+- **Transporte**: la UI habla con el servidor por **HTTP en 127.0.0.1:8741** con
+  **fetch + SSE** (`/v1/chat/completions`, `stream:true`). Cero código de streaming,
+  plantillas, caché o sampling propio: todo es llama-server (el mismo binario que dio
+  12.5 tok/s en Termux con este teléfono).
+- **Same-origin**: el WebView carga `http://127.0.0.1:8741/index.html`; el interceptor
+  sirve los assets locales para ese host y **deja pasar** `/v1/*`, `/health`, `/props`,
+  `/slots/*`, `/metrics` al servidor real. Sin CORS, sin mixed content, sin el bloqueo
+  Local-Network-Access de Chromium (verificado en E2E: fetch https→loopback se bloquea).
+- **Coherencia (fix del "responde la fecha")**: el system prompt ya no está en código.
+  Vive en `config.json` (filesDir), editable desde la nueva pestaña **Aria** de Ajustes
+  (`getConfig`/`guardarConfig`); la etiqueta de emoción es opcional y la **fecha solo se
+  inyecta si el usuario pregunta** (regex en el cliente, verificado en E2E con ambos casos).
+- **Roles y heurísticas eliminados**: política sticky — el modelo cargado atiende todo;
+  el cambio de modelo es manual (Ajustes → Modelos → Activar) y reinicia el servidor.
+  Sin auto-swap por longitud de mensajes (causa de los 2 swaps/2min de F22).
+- **Velocidad**: `GGML_LLAMAFILE=ON` (tinyBLAS, hipótesis 1) + `-mcpu=cortex-a73`
+  (hipótesis 2) + APK con la nativa Release. El `-nr` se pasa por CLI como en Termux.
+  Pendiente de medición A/B en el teléfono contra los 12.5 tok/s de Termux.
+- **Cancelación**: `AbortController` en el fetch (segundo click en ✄ conserva el texto
+  parcial); sin `cancelarChat` por puente.
+- **Métricas**: `timings` del chunk final de llama-server → tok/s, tokens, primer token
+  (medido de verdad: primer delta SSE), prompt tok, caché. tok/s también en vivo durante
+  la generación ("generando · X tok/s").
+- **maxTokens por defecto 512** (config) contra el corte de Granite a media frase.
+
+### Tests
+
+- Robolectric 6/6 (boot, puente JSON, config default, config guardar/leer, diag con
+  `servidor_vivo`, sin-modelo no arranca servidor).
+- E2E Playwright **todos PASS (~60)**: el chat ahora se prueba contra un
+  **llama-server simulado real** (SSE chunked en 127.0.0.1, `webtest.py`) — transporte,
+  streaming, métricas, error HTTP 503, cancelación con AbortController, fecha bajo
+  demanda. Los juegos, fondo, voz y avatar siguen cubiertos.
+- APK `android/app-debug.apk` 36 MB (incluye libllama-server-impl.so + deps).
+
+### Riesgos abiertos
+
+- El `libspes-server.so` requiere que las dependencias (`libllama-server-impl.so`,
+  `libllama-common.so`, `libmtmd.so`, `libllama.so`, `libggml*.so`) estén en el APK:
+  verificado con `readelf -d NEEDED` vs listing del APK.
+- LNA/PNA de WebView en futuras versiones de Android: mitigado de raíz al ser same-origin.
+- La primera carga de modelo dentro del servidor embebido puede tardar más que llama-cli;
+  el health-polling da hasta 60 s y reporta en Diag.

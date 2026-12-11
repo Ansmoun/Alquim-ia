@@ -2,7 +2,7 @@
 """Prueba E2E v4 del WebView del APK (assets/www) con Chrome headless y puente simulado.
 
 Replica el camino de carga del APK: la página se sirve por el host virtual
-https://appassets.local mediante interceptación de peticiones (igual que
+http://127.0.0.1:<puerto del servidor simulado> mediante interceptación de peticiones (igual que
 shouldInterceptRequest en MainActivity.kt), NO por file:// (que bloquea los
 módulos ES por CORS en Android WebView).
 
@@ -19,10 +19,12 @@ En el sandbox también exporta LD_LIBRARY_PATH y FONTCONFIG_FILE (ver README.md)
 """
 import base64
 import http.server
+import json
 import socketserver
 import sys
 import tempfile
 import threading
+import time
 from pathlib import Path
 from urllib.parse import urlparse
 
@@ -30,9 +32,10 @@ from playwright.sync_api import sync_playwright
 
 ROOT = Path(__file__).resolve().parent.parent / "app" / "src" / "main" / "assets" / "www"
 MOCK = Path(__file__).resolve().parent / "mock_bridge.js"
-HOST = "appassets.local"
+HOST = "127.0.0.1"  # la página se sirve desde el origen del servidor (same-origin)
 T = 30000  # timeout generoso: el Chrome headless del sandbox va throttled
 
+PUERTO_CHAT = {"valor": 8741}
 FALLOS = []
 
 MIME = {
@@ -64,8 +67,89 @@ def servir_puerto_libre():
     return srv
 
 
+# --- llama-server simulado: SSE real en 127.0.0.1:<puerto> -------------------
+# La UI nueva habla con el motor por HTTP (fetch + SSE), así que la E2E prueba
+# el transporte real contra este servidor, no un atajo del puente.
+SOLICITUDES_CHAT = []
+MODO_CHAT = {"valor": "ok"}  # ok | error | lento
+
+
+class ManejadorChat(http.server.BaseHTTPRequestHandler):
+    protocol_version = "HTTP/1.1"
+
+    def log_message(self, *args):
+        pass
+
+    def do_GET(self):
+        if self.path.startswith("/health"):
+            cuerpo = b'{"status":"ok"}'
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(cuerpo)))
+            self.end_headers()
+            self.wfile.write(cuerpo)
+        else:
+            self.send_response(404)
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+
+    def do_POST(self):
+        if not self.path.startswith("/v1/chat/completions"):
+            self.send_response(404)
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+            return
+        largo = int(self.headers.get("Content-Length", 0))
+        SOLICITUDES_CHAT.append(json.loads(self.rfile.read(largo) or b"{}"))
+        if MODO_CHAT["valor"] == "error":
+            self.send_response(503)
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+            return
+        self.send_response(200)
+        self.send_header("Content-Type", "text/event-stream")
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("Transfer-Encoding", "chunked")
+        self.end_headers()
+
+        piezas = (["[emoción: happy] ", "¡Hola! ", "Soy tu asistente ",
+                   "local respondiendo ", "desde el servidor simulado."]
+                  if MODO_CHAT["valor"] == "ok"
+                  else (["Respuesta ", "lenta ", "para ", "probar ", "la ", "cancelación. "] * 8))
+        pausa = 0.15 if MODO_CHAT["valor"] == "ok" else 1.2
+
+        def sse(objeto):
+            datos = ("data: " + json.dumps(objeto, ensure_ascii=False) + "\n\n").encode("utf-8")
+            self.wfile.write(("%x\r\n" % len(datos)).encode() + datos + b"\r\n")
+            self.wfile.flush()
+
+        try:
+            for pieza in piezas:
+                sse({"choices": [{"delta": {"content": pieza}}]})
+                time.sleep(pausa)
+            sse({"choices": [{"delta": {}, "finish_reason": "stop"}],
+                 "model": "LFM2.5-1.2B-Instruct-Q4_K_M",
+                 "timings": {"predicted_n": 18, "predicted_ms": 1500.0,
+                             "prompt_n": 42, "cache_n": 17}})
+            fin = b"data: [DONE]\n\n"
+            self.wfile.write(("%x\r\n" % len(fin)).encode() + fin + b"\r\n")
+            self.wfile.write(b"0\r\n\r\n")
+            self.wfile.flush()
+        except (BrokenPipeError, ConnectionResetError):
+            pass  # la UI canceló (AbortController): esperado
+
+
+def servir_chat_mock():
+    srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), ManejadorChat)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    return srv.server_address[1]
+
+
 def interceptar(route):
     ruta = urlparse(route.request.url).path.lstrip("/")
+    if ruta.startswith("v1/") or ruta == "health":
+        route.continue_()  # el API pasa al servidor simulado (same-origin)
+        return
     if ruta == "favicon.ico":
         route.fulfill(status=204, body="")
         return
@@ -89,6 +173,7 @@ def abrir_pagina(contexto, errores_js=None, config=None):
                if m.type == "error" and "Failed to load resource" not in m.text else None)
     if config:
         pag.add_init_script(f"window.__mockConfig = {config}")
+    pag.add_init_script(f"window.__mockPuerto = {PUERTO_CHAT['valor']}")
     pag.add_init_script(MOCK.read_text())
     return pag
 
@@ -100,12 +185,14 @@ def main():
     with sync_playwright() as p:
         navegador = p.chromium.launch(headless=True)
         contexto = navegador.new_context(viewport={"width": 412, "height": 915})
-        contexto.route(f"https://{HOST}/**", interceptar)
+        contexto.route(f"http://{HOST}:**/**", interceptar)
+        puerto_chat = servir_chat_mock()
+        PUERTO_CHAT["valor"] = puerto_chat
         errores_js = []
         pagina = abrir_pagina(contexto, errores_js)
 
         print("— carga inicial (host virtual appassets.local) —")
-        pagina.goto(f"https://{HOST}/index.html")
+        pagina.goto(f"http://{HOST}:{PUERTO_CHAT['valor']}/index.html")
         try:
             esperar_avatar(pagina)
             cargado = True
@@ -117,8 +204,8 @@ def main():
         pagina.wait_for_timeout(400)
         estado = pagina.evaluate("document.getElementById('status-text').textContent")
         chequear("motor 'listo' vía window.onEngineStatus", estado == "motor listo", estado)
-        chequear("puente mock es 4.0.0",
-                 pagina.evaluate("Android.version()") == "4.0.0-mock",
+        chequear("puente mock es 5.0.0",
+                 pagina.evaluate("Android.version()") == "5.0.0-mock",
                  pagina.evaluate("Android.version()"))
         pagina.screenshot(path=str(Path(__file__).parent / "captura-avatar.png"))
 
@@ -280,10 +367,11 @@ def main():
         chequear("diagnóstico muestra puente y estado", "puente:" in diag and "estado:" in diag, diag[:80])
         chequear("diagnóstico muestra métricas", "tok/s" in diag, diag[:120])
 
-        print("— error del motor (modo error) —")
+        print("— error del servidor (HTTP 503) —")
         errores_err = []
-        pag_err = abrir_pagina(contexto, errores_err, config="{'modoChat': 'error'}")
-        pag_err.goto(f"https://{HOST}/index.html")
+        MODO_CHAT["valor"] = "error"
+        pag_err = abrir_pagina(contexto, errores_err)
+        pag_err.goto(f"http://{HOST}:{PUERTO_CHAT['valor']}/index.html")
         esperar_avatar(pag_err)
         pag_err.fill("#input", "prueba de fallo")
         pag_err.click("#send")
@@ -292,24 +380,35 @@ def main():
             ok = True
         except Exception:
             ok = False
-        chequear("error del motor se muestra en pantalla", ok)
+        chequear("error del servidor se muestra en pantalla", ok)
         txt_err = pag_err.evaluate(
             "(() => { const e = document.querySelector('.msg.error'); return e ? e.textContent : ''; })()")
-        chequear("mensaje de error es claro", "No hay modelo" in txt_err or "motor" in txt_err.lower(), txt_err)
+        chequear("mensaje de error es claro", "servidor" in txt_err.lower() or "error" in txt_err.lower(), txt_err)
         pag_err.close()
+        MODO_CHAT["valor"] = "ok"
 
-        print("— cancelación (modo mudo) —")
-        pag_m = abrir_pagina(contexto, config="{'modoChat': 'mudo'}")
-        pag_m.goto(f"https://{HOST}/index.html")
+        print("— cancelación (respuesta lenta + AbortController) —")
+        MODO_CHAT["valor"] = "lento"
+        pag_m = abrir_pagina(contexto)
+        pag_m.goto(f"http://{HOST}:{PUERTO_CHAT['valor']}/index.html")
         esperar_avatar(pag_m, timeout=T)
         pag_m.fill("#input", "responde lento")
         pag_m.click("#send")
-        pag_m.wait_for_timeout(400)
+        pag_m.wait_for_timeout(600)
         pag_m.click("#send")
-        pag_m.wait_for_timeout(700)
-        chequear("cancelarChat llega al puente",
-                 pag_m.evaluate("window.__mockBridge.llamadas.cancelarChat") == 1)
+        try:
+            pag_m.wait_for_function(
+                "document.getElementById('send').textContent === '➤'", timeout=T)
+            ok = True
+        except Exception:
+            ok = False
+        chequear("segundo click cancela y la UI se recupera", ok)
+        parcial = pag_m.evaluate(
+            "(() => { const b = document.querySelectorAll('#messages .msg.bot');"
+            "return b.length ? b[b.length-1].textContent : ''; })()")
+        chequear("texto parcial conservado al cancelar", len(parcial) > 0, parcial[:60])
         pag_m.close()
+        MODO_CHAT["valor"] = "ok"
 
         print("— chat —")
         pagina.click("#nav button[data-vista='chat']")
@@ -333,14 +432,30 @@ def main():
                 "(() => { const b = document.querySelectorAll('#messages .msg.bot'); return b[b.length-1].textContent; })()")
             chequear("etiqueta de emoción removida del texto", "[emoción" not in ultimo, ultimo)
             print(f"    texto bot: {ultimo[:70]}")
-        llamadas = pagina.evaluate("window.__mockBridge.historial.length")
-        chequear("mensajes llegan al puente (system+user)",
-                 llamadas >= 1 and pagina.evaluate("window.__mockBridge.historial[0][0].role") == "system",
-                 f"{llamadas} llamadas")
-        n_tokens = pagina.evaluate("window.__mockBridge.llamadas.tokens.length")
-        chequear("tokens en streaming llegan (>=5)", n_tokens >= 5, f"hay {n_tokens}")
-        chequear("rol pasado al puente (chatRol)",
-                 (pagina.evaluate("window.__mockBridge.llamadas.rol || []") or ["?"])[-1] == "auto")
+        chequear("petición HTTP al servidor con system+user",
+                 len(SOLICITUDES_CHAT) >= 1
+                 and SOLICITUDES_CHAT[-1]["messages"][0]["role"] == "system",
+                 f"{len(SOLICITUDES_CHAT)} peticiones")
+        sistema = SOLICITUDES_CHAT[-1]["messages"][0]["content"]
+        chequear("la fecha NO se inyecta si no se pregunta (fix coherencia)",
+                 "Hoy es" not in sistema, sistema[:120])
+        chequear("system prompt viene de la config (no hardcodeado)",
+                 "Aria" in sistema, sistema[:80])
+        n_metricas = pagina.evaluate("document.querySelectorAll('#messages .metricas').length")
+        pagina.fill("#input", "¿qué día es hoy?")
+        pagina.click("#send")
+        try:
+            pagina.wait_for_function(
+                f"() => document.querySelectorAll('#messages .metricas').length >= {n_metricas + 1}",
+                timeout=T)
+            ok = True
+        except Exception:
+            ok = False
+        chequear("segunda respuesta llega", ok)
+        chequear("la fecha SÍ se inyecta cuando se pregunta",
+                 len(SOLICITUDES_CHAT) >= 1
+                 and "Hoy es" in SOLICITUDES_CHAT[-1]["messages"][0]["content"],
+                 SOLICITUDES_CHAT[-1]["messages"][0]["content"][:120])
         chequear("métricas tok/s visibles bajo la respuesta",
                  pagina.evaluate(
                      "(() => { const m = document.querySelectorAll('#messages .metricas');"
@@ -378,7 +493,7 @@ def main():
         pagina_aj = contexto.new_page()
         errs_aj = []
         pagina_aj.on("pageerror", lambda e: errs_aj.append(str(e)))
-        pagina_aj.goto(f"https://{HOST}/juegos/ajedrez.html")
+        pagina_aj.goto(f"http://{HOST}:{PUERTO_CHAT['valor']}/juegos/ajedrez.html")
         pagina_aj.wait_for_timeout(800)
         n_casillas = pagina_aj.locator(".casilla").count()
         chequear("tablero de ajedrez renderiza (64)", n_casillas == 64, f"hay {n_casillas}")
@@ -399,7 +514,7 @@ def main():
         pagina_ld = contexto.new_page()
         errs_ld = []
         pagina_ld.on("pageerror", lambda e: errs_ld.append(str(e)))
-        pagina_ld.goto(f"https://{HOST}/juegos/ludo.html")
+        pagina_ld.goto(f"http://{HOST}:{PUERTO_CHAT['valor']}/juegos/ludo.html")
         pagina_ld.wait_for_timeout(800)
         n_fichas = pagina_ld.locator(".ficha").count()
         chequear("8 fichas de ludo renderizan", n_fichas == 8, f"hay {n_fichas}")
@@ -416,7 +531,7 @@ def main():
         pagina_pk = contexto.new_page()
         errs_pk = []
         pagina_pk.on("pageerror", lambda e: errs_pk.append(str(e)))
-        pagina_pk.goto(f"https://{HOST}/juegos/poker.html")
+        pagina_pk.goto(f"http://{HOST}:{PUERTO_CHAT['valor']}/juegos/poker.html")
         pagina_pk.wait_for_timeout(600)
         pagina_pk.click("#b-repartir")
         pagina_pk.wait_for_timeout(600)
@@ -440,7 +555,7 @@ def main():
         pagina_pg = contexto.new_page()
         errs_pg = []
         pagina_pg.on("pageerror", lambda e: errs_pg.append(str(e)))
-        pagina_pg.goto(f"https://{HOST}/juegos/pong.html")
+        pagina_pg.goto(f"http://{HOST}:{PUERTO_CHAT['valor']}/juegos/pong.html")
         pagina_pg.wait_for_timeout(800)
         chequear("canvas de pong renderiza",
                  pagina_pg.evaluate("document.getElementById('c').width > 0"))

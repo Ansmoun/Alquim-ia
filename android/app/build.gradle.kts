@@ -20,7 +20,7 @@ android {
             cmake {
                 arguments += listOf(
                     "-DCMAKE_BUILD_TYPE=Release",
-                    "-DGGML_LLAMAFILE=OFF", "-DGGML_OPENMP=OFF", "-DGGML_BACKEND_DL=OFF", "-DGGML_CPU_REPACK=OFF")
+                    "-DGGML_LLAMAFILE=ON", "-DGGML_OPENMP=OFF", "-DGGML_BACKEND_DL=OFF", "-DGGML_CPU_REPACK=OFF")
             }
         }
     }
