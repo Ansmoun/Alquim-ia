@@ -1,15 +1,30 @@
 // Mock del puente Android (fiel a MainActivity.kt) para pruebas E2E del WebView.
 // Se inyecta con add_init_script antes de que corra el módulo de index.html.
+// Configurable con window.__mockConfig = { modoChat: 'ok'|'error'|'mudo', cancelable: bool }
 (function () {
+  const cfg = Object.assign({ modoChat: 'ok', cancelable: true }, window.__mockConfig || {});
   let estado = 'modelo_pendiente';
   let reqId = 0;
+  let cancelado = false;
   const historial = [];
-  const llamadas = { ttsHablar: [], ttsConfigurar: [], ttsFin: 0, sttIniciar: 0, sttParar: 0, activar: [], quitar: [] };
+  const llamadas = { ttsHablar: [], ttsConfigurar: [], ttsFin: 0, sttIniciar: 0, sttParar: 0,
+    activar: [], quitar: [], cancelarChat: 0, tokens: [] };
 
   const responder = (expr) => { try { eval(expr); } catch (e) { console.error('mock bridge', e, expr); } };
 
   window.Android = {
+    version() { return '3.0.0-mock'; },
     engineStatus() { return estado; },
+    diagnostico() {
+      return JSON.stringify({
+        puente: '3.0.0-mock',
+        estado: estado,
+        modelo: estado === 'sin_modelo' ? null : 'LFM2.5-1.2B-Instruct-Q4_K_M.gguf',
+        contexto: 4096,
+        ultimas_metricsas: { tokens: 18, ms: 1500, tps: '12.0' },
+        logs: ['[00:00:00] app iniciada (puente 3.0.0-mock)', '[00:00:01] modelo listo en 1.2s']
+      });
+    },
     cargarModelo() {
       setTimeout(() => { estado = 'listo'; responder("window.onEngineStatus && window.onEngineStatus('listo')"); }, 300);
     },
@@ -26,14 +41,40 @@
     },
     quitarModelo(id) { llamadas.quitar.push(id); return true; },
     asignarRol(id, rol) { return true; },
+    cancelarChat() {
+      llamadas.cancelarChat++;
+      if (cfg.cancelable) {
+        cancelado = true;
+        const id = 'r' + reqId;
+        setTimeout(() => responder('window.onChatResult && window.onChatResult(' + JSON.stringify(id) +
+          ', ' + JSON.stringify({ error: 'cancelado' }) + ')'), 60);
+      }
+    },
     chat(id, messagesJson, maxTokens, temperature) {
       historial.push(JSON.parse(messagesJson));
+      reqId++;
+      if (cfg.modoChat === 'error') {
+        setTimeout(() => responder('window.onChatResult && window.onChatResult(' + JSON.stringify(id) +
+          ', ' + JSON.stringify({ error: 'motor no listo (sin_modelo)' }) + ')'), 200);
+        return;
+      }
+      if (cfg.modoChat === 'mudo') return;
+      const piezas = ['[emoción: happy] ', '¡Hola! ', 'Soy tu asistente ', 'local respondiendo ', 'desde el motor simulado.'];
+      piezas.forEach((pieza, i) => {
+        setTimeout(() => {
+          llamadas.tokens.push(pieza);
+          responder('window.onChatToken && window.onChatToken(' +
+            JSON.stringify({ id: id, pieza: pieza }) + ')');
+        }, 80 + i * 90);
+      });
       setTimeout(() => {
+        if (cancelado) return;
         const msg = JSON.stringify({
-          content: '[emoción: happy] ¡Hola! Soy tu asistente local respondiendo desde el motor simulado.'
+          content: '[emoción: happy] ¡Hola! Soy tu asistente local respondiendo desde el motor simulado.',
+          tokens: 18, ms: 1500
         });
         responder('window.onChatResult && window.onChatResult(' + JSON.stringify(id) + ', ' + msg + ')');
-      }, 250);
+      }, 250 + piezas.length * 90);
     },
     ruleTrigger(tipo, valor) { return '[]'; },
     leerReglas() { return JSON.stringify({ emocion: { feliz: '[]' } }); },
@@ -68,8 +109,8 @@
       llamadas.sttIniciar++;
       responder('window.onEscuchaListo && window.onEscuchaListo()');
       setTimeout(() => responder('window.onEscuchaRms && window.onEscuchaRms(12.5)'), 80);
-      setTimeout(() => responder('window.onEscuchaParcial && window.onEscuchaParcial(\'hola\')'), 200);
-      setTimeout(() => responder('window.onEscuchaFinal && window.onEscuchaFinal(\'hola, ¿quién eres?\')'), 400);
+      setTimeout(() => responder("window.onEscuchaParcial && window.onEscuchaParcial('hola')"), 200);
+      setTimeout(() => responder("window.onEscuchaFinal && window.onEscuchaFinal('hola, ¿quién eres?')"), 400);
     },
     sttParar() { llamadas.sttParar++; }
   };

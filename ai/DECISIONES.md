@@ -1,0 +1,142 @@
+# 🧾 DECISIONES.md — Registro de decisiones y fallos (app IA local, spes)
+
+> Registro vivo de la construcción de la app agéntica local para el Redmi Note 11
+> ("spes", SD680, crDroid 9.36 + microG, rooteado). Complementa `PRODUCTO.md`
+> (visión de producto) y `DIARY.md` (bitácora root/ROM).
+> Regla de trabajo permanente: **siempre en `main`, push directo, sin PRs**.
+
+---
+
+## 1. Decisiones tomadas (cronológico)
+
+### D01 — Probar en Termux antes de la app (2026-12)
+- llama.cpp v1.1.1 (paquete de Termux) como prueba de viabilidad del hardware.
+- Modelo de referencia: **LFM2.5-1.2B-Instruct Q4_K_M** (0.73 GB).
+- Flags validados en el teléfono: `llama-server -m <gguf> -c 4096 -t 4 -ngl 0 -nr --port 8080`
+  (`-nr` = `--no-repack`, necesario en SD680 por no tener ARMv8.2; `-ngl 0` porque
+  sin GPU utilizable).
+- **Resultado medido**: ~12.2–12.5 tok/s de generación, ~16.8–17.5 tok/s de prompt.
+  RAM del proceso: ~820 MB RES (14.5 % de 5.6 GB). El modelo es viable.
+
+### D02 — Arquitectura: app Android nativa (Kotlin) + llama.cpp JNI + WebView (2026-12)
+- **Kotlin** compilado a bytecode JVM/Dex como cualquier app Android; no es
+  interpretado: el runtime ART (incluido en Android) hace JIT/AOT, sin JVM
+  pesada aparte. La app completa pesa ~30 MB.
+- **llama.cpp como librería JNI** (`libspes-llama.so`, arm64-v8a): el motor corre
+  en el proceso de la app, sin depender de Termux.
+- **WebView** para la UI con avatar VRM (three.js) porque el render 3D/gestos ya
+  tiene ecosistema hecho; el puente nativo expone motor, voz y modelos por
+  `@JavascriptInterface`.
+- Assets servidos por host virtual `https://appassets.local`
+  (interceptación en `shouldInterceptRequest`); **nunca `file://`** porque bloquea
+  módulos ES por CORS.
+
+### D03 — Restricción de RAM: un modelo grande a la vez (2026-12)
+- ~5.8 GB RAM totales, ~1–1.5 GB realmente libres. Un solo modelo grande
+  residente; un coordinador ligero podría convivir, pero se gestiona desde el
+  registry (rol cerebro/chat/agente) con descarga del anterior antes de cargar.
+
+### D04 — Modelos elegidos (2026-12)
+- **LFM2.5-1.2B-Instruct Q4_K_M** (0.73 GB): chat principal. Elegido sobre
+  Qwen3.5-4B porque ese necesita ~2.7 GB y queda sin margen; granite-4.1-3b
+  Q4_K_M (2.1 GB) se importa como segunda opción para pruebas.
+- Nota: el modelo no "sabe" la fecha actual; si pregunta "qué día es hoy",
+  responde con su fecha de entrenamiento. Solución: inyectar la fecha en el
+  system prompt (hecho en `construirPrompt`).
+- **Visión (aprobado)**: **LFM2.5-VL-450M-GGUF**
+  (https://huggingface.co/LiquidAI/LFM2.5-VL-450M-GGUF) — Q4_K_M 229 MB + `mmproj`
+  ~130 MB (ambos obligatorios). Requiere integrar **mtmd** (API multimodal de
+  llama.cpp) en el JNI. Alternativa mayor descartada por RAM: Qwen2.5-VL-3B (~2.1 GB).
+
+### D05 — Agentismo y seguridad (2026-12)
+- mini-agente ReAct en Termux (`ai/agent/mini-agent.py`) con herramientas
+  read/ls/shell; **dry-run** para inspección. Pendiente de portar a la app con
+  lista blanca de comandos y prohibiciones (rm -rf, dd, mkfs, chmod de sistema,
+  etc.) para que no pueda dañar el sistema por accidente.
+
+### D06 — Anti-caché del WebView (v3, 2026-12-11)
+- **Causa raíz sospechada** de "veo la app vieja / no responde": las respuestas
+  interceptadas no mandaban `Cache-Control` y el WebView cacheaba assets.
+- v3: `LOAD_NO_CACHE`, cabecera `Cache-Control: no-store, no-cache, must-revalidate`,
+  `loadUrl(...?v=$VERSION_PUENTE)` (bump de versión = invalidación forzada).
+- MIME corregido: `.vrma/.vrm/.glb` → `model/gltf-binary` (antes caían a
+  `application/octet-stream` y three.js no podía cargarlas).
+
+### D07 — Streaming y cancelación token a token (v3)
+- JNI reescrito: callback JNI estático (`LlamaEngine.reportToken`) reporta cada
+  token; Kotlin lo puentea a JS (`window.onChatToken`); la UI pinta el texto
+  mientras se genera y muestra botón ✕ de cancelación.
+- Cancelación: `std::atomic<bool>` en C++ chequeada por token, expuesta como
+  `LlamaEngine.cancelar()` y `Android.cancelarChat()` en JS.
+- Métricas por respuesta (tokens, ms, tok/s) visibles en la pestaña Diag.
+
+### D08 — Animaciones sin T-pose (v3)
+- Causa: se intentaba `fadeOut/fadeIn` con un action de idle no creado
+  (`idleAction` null → crash JS `Cannot read properties of null (reading 'reset')`).
+- v3: `activarIdle()` crea `idleAction` si falta; fades estándar de three.js;
+  `gestoTimer` (clip.duration + 700 ms) fuerza el retorno a idle;
+  watchdog cada 2 s re-levanta el idle si su peso baja de 0.9.
+
+### D09 — Carga perezosa de la librería nativa (v3)
+- `System.loadLibrary("spes-llama")` en el `init` del object hacía que cualquier
+  toque a `LlamaEngine` (ahora también en `onCreate`) reviente si la .so no
+  está (p. ej. Robolectric en JVM). Ahora `LlamaEngine.cargar()` intenta la carga
+  una vez, con catch; los tests unitarios vuelven a pasar sin tocar el teléfono.
+
+### D10 — Memoria persistente (propuesta, pendiente de OK)
+- **Rechazado**: carpeta con `.txt` planos (frágil, sin estructura, sin
+  recuperación).
+- **Propuesta (100 % offline, SQLite via Kotlin, sin dependencias)**:
+  1. `perfil` — clave/valor con datos fijos del usuario (nombre, gustos,
+     preferencias), editable desde la UI (pestaña Memoria).
+  2. `episodios` — hechos y momentos de conversaciones con timestamp e
+     importancia; la propia IA decide qué guardar tras cada chat (prompt
+     extractor) y los condensa.
+  3. Recuperación semántica local (mini-RAG): búsqueda por palabras clave/TF-IDF
+     primero; opcionalmente un modelo de embeddings GGUF pequeño (bge-micro,
+     ~30 MB) vía JNI para similitud vectorial. Los recuerdos relevantes se
+     inyectan en el system prompt de cada conversación.
+
+---
+
+## 2. Fallos encontrados y cómo se resolvieron
+
+| # | Fallo | Causa | Fix |
+|---|-------|-------|-----|
+| F01 | `CANNOT LINK EXECUTABLE "llama-server": cannot locate symbol _ZNSt6__ndk113__hash_memoryEPKvm` en Termux | `libc++` faltante/desactualizado | `pkg install libc++` (actualiza a v30) |
+| F02 | Archivos en `/storage/emulated/0/Download/` vistos como **0 bytes** desde Termux | Bug de FUSE de Termux sobre almacenamiento emulado; el archivo real vive en `/data/media/0/Download/` | Copiar con root: `su -c 'cat /data/media/0/Download/X' > ~/X` |
+| F03 | mini-agent.py sin salida al ejecutarlo desde Download | F02 (0 bytes vistos por Termux) | Mismo fix; luego actualizar con la versión corregida (5677 bytes) |
+| F04 | El agente "alucinaba" el resultado de una herramienta (decía "15.2 MB" sin ejecutar nada) | El dry-run devuelve respuestas simuladas; el modelo pequeño confunde el placeholder con un resultado real | Ya mitigado con instrucciones más estrictas; pendiente: validar contra ejecución real |
+| F05 | La app arrancaba y se cerraba sola en el teléfono (`E/AndroidRuntime ... TtsManager.<init>(TtsManager.kt:13)`) | TTS sin motor tocaba el webView no inicializado en el arranque | init defensivo + test Robolectric `BootTest` que reproduce el crash (commit `9b639b9`) |
+| F06 | `cat`/pegado de portapapeles falla en Termux | Bug conocido de Termux con el portapapeles | Crear el archivo en Download desde el gestor de archivos de Android y copiar con `su -c cat` |
+| F07 | Avatar en **T-pose** con un brazo moviéndose; el usuario reporta que persiste tras animaciones | Animaciones propias mal hechas + `idleAction` nulo en fades | M3: pack real de 11 .vrma MIT (`tk256ailab/vrm-viewer`) + idle; v3: fades estándar, `gestoTimer`, watchdog (F17 pendiente de verificar en el teléfono) |
+| F08 | Modelos importados no respondían ("..." infinito, 200+ s con LFM2.5) | Sin confirmar: hipótesis (a) caché del WebView sirviendo assets viejos, (b) carga del modelo sin feedback, (c) algo del JNI en ARM | v3: anti-caché (D06), logs y pestaña Diag, errores claros, streaming visible token a token (D07). **Pendiente de verificar en el teléfono** |
+| F09 | `.vrma/.glb` no cargaban en el WebView | MIME `application/octet-stream` | `model/gltf-binary` (D06) |
+| F10 | Robolectric `UnsatisfiedLinkError: no spes-llama` | `loadLibrary` en el `init` del object + nuevo acceso a `LlamaEngine` en `onCreate` | Carga perezosa con catch (D09) |
+| F11 | `onRequestPermissionsResult` llamaba a `super.onActivityResult` | Error de plomería en la reescritura | Eliminada la llamada errónea |
+| F12 | "La interfaz sigue igual" pese a M3/M4 | Caché del WebView (F08a) + rediseño superficial insuficiente | v3 rediseño glassmorphism + anti-caché; **rediseño Oshikoi/PocketPal con transiciones sigue pendiente** |
+| F13 | Fondos (gradientes e imágenes del usuario) no renderizan en el teléfono | Sin confirmar (posible relación con caché o con CSS backdrop-filter en WebView viejo) | Pendiente de diagnóstico con la pestaña Diag de v3 |
+| F14 | Poker "de la peor forma posible" pese a funcionar | Implementación mínima sin estrategia de IA real, apuestas ni UI de casino | Pendiente: reimplementación completa |
+| F15 | Ajedrez da error directo en el teléfono | Sospecha: `Worker` desde blob bloqueado por el WebView | Pendiente: integrar lozza sin worker (main thread, movetime bajo) o servir el worker por el host virtual |
+| F16 | Ludo "inexistente" (no carga) | Probable error JS al cargar | Pendiente: diagnosticar con Diag |
+| F17 | Pong aburrido y horizontal en una app vertical | Orientación equivocada y sin gracia | Pendiente: versión vertical (paleta abajo) con power-ups/niveles |
+| F18 | Minijuegos sin la IA | No se entendió la premisa: la IA debe ser oponente/participante, reaccionar a las jugadas (gesto, voz, frase) y poder conversarse durante la partida | Pendiente: cada juego publica eventos al parent; index.html los traduce a gestos/TTS/frases generadas por el LLM con contexto de partida |
+| F19 | Descargas de GGUF fallidas con el Download Manager de Android | Download Manager no fiable en crDroid | Usuario cambió a 1DM |
+
+---
+
+## 3. Estado y siguiente orden acordado (2026-12-11)
+
+- **v3 entregada** (esta rama de trabajo): streaming, cancelación, anti-caché,
+  diagnóstico, rediseño glass, watchdog de animaciones, tests E2E (todos PASS) +
+  Robolectric (3 tests PASS) + APK compilada.
+- Orden siguiente:
+  1. Interfaz estilo Oshikoi/PocketPal (transiciones, navegación) + fondos renderizando.
+  2. Capa "jugar con la IA": eventos de juego → gestos/voz/chat en paralelo.
+  3. Ajedrez sin worker → Ludo arreglado → Poker reimplementado → Pong vertical.
+  4. Visión (mtmd + LFM2.5-VL-450M) y memoria persistente (D10, si da el OK).
+  5. Segunda ola: personalidad editable, TTS neural (piper), wake word,
+     acciones nativas (hora/alarmas/avisos con aparición de la IA), documentos.
+- **Pendiente crítico**: verificación en el teléfono del chat (12.5 tok/s medidos
+  en Termux deben verse en streaming dentro de la app), animaciones sin T-pose,
+  fondos y juegos.

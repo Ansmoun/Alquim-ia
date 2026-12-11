@@ -5,78 +5,130 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
 <title>IA Local — Avatar spes</title>
 <style>
-  :root { --bg:#0e0e16; --panel:#161622ee; --accent:#7c6cff; --text:#e8e8f2; --muted:#9a9ab0; --danger:#e05555; }
+  :root {
+    --bg:#0b0b14; --panel:#15152299; --card:#1c1c2b; --card-2:#242438;
+    --accent:#8b7cff; --accent-2:#5a8bff; --text:#eceaf6; --muted:#8f8fa8;
+    --ok:#4cd97c; --warn:#e0a555; --danger:#e05555; --radio:16px;
+  }
   * { margin:0; padding:0; box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
   html,body { height:100%; overflow:hidden; background:var(--bg); color:var(--text);
-    font-family:system-ui,-apple-system,sans-serif; }
+    font-family:system-ui,-apple-system,'Segoe UI',sans-serif; }
+  button { font-family:inherit; }
+
   #fondo { position:fixed; inset:0; z-index:0;
-    background:linear-gradient(160deg,#1a1440 0%,#0e0e16 55%,#241a3a 100%); background-size:cover; background-position:center; }
+    background:radial-gradient(120% 90% at 50% 0%, #221a4a 0%, #0b0b14 60%, #141024 100%);
+    background-size:cover; background-position:center; }
   #canvas-wrap { position:fixed; inset:0; z-index:1; }
-  #status { position:fixed; top:10px; left:10px; z-index:10; display:flex; align-items:center; gap:6px;
-    background:var(--panel); padding:6px 12px; border-radius:20px; font-size:12px; color:var(--muted); }
-  #status .dot { width:8px; height:8px; border-radius:50%; background:#e0a555; }
-  #status.ok .dot { background:#4cd97c; }
-  #settings-btn { position:fixed; top:10px; right:10px; z-index:10; background:var(--panel);
-    border:none; color:var(--text); font-size:18px; padding:8px 12px; border-radius:20px; }
-  #settings { position:fixed; top:52px; right:10px; bottom:70px; z-index:11; background:var(--panel);
-    padding:12px; border-radius:14px; display:none; flex-direction:column; gap:8px;
-    width:min(92vw,380px); overflow:hidden; }
-  #settings.open { display:flex; }
-  #tabs { display:flex; gap:4px; flex-wrap:wrap; }
-  #tabs button { flex:1; min-width:58px; border:none; border-radius:8px; padding:7px 4px; font-size:12px;
-    background:#2a2a3a; color:var(--muted); }
-  #juego-overlay { position:fixed; inset:0; z-index:20; background:var(--bg); display:none;
-    flex-direction:column; }
-  #juego-overlay.open { display:flex; }
-  #juego-barra { display:flex; justify-content:space-between; align-items:center; padding:8px 12px; }
-  #juego-barra button { background:#2a2a3a; color:var(--text); border:none; border-radius:8px; padding:8px 14px; font-size:13px; }
-  #juego-frame { flex:1; border:none; width:100%; }
-  #tabs button.on { background:var(--accent); color:#fff; }
-  .panel { display:none; flex-direction:column; gap:8px; overflow-y:auto; flex:1; min-height:0; padding-right:2px; }
+
+  #status { position:fixed; top:12px; left:12px; z-index:10; display:flex; align-items:center; gap:7px;
+    background:var(--panel); backdrop-filter:blur(12px); -webkit-backdrop-filter:blur(12px);
+    padding:7px 14px; border-radius:20px; font-size:12px; color:var(--muted);
+    border:1px solid #ffffff14; }
+  #status .dot { width:8px; height:8px; border-radius:50%; background:var(--warn); }
+  #status.ok .dot { background:var(--ok); box-shadow:0 0 8px var(--ok); }
+  #status.err .dot { background:var(--danger); }
+
+  #settings-btn { position:fixed; top:12px; right:12px; z-index:10; background:var(--panel);
+    backdrop-filter:blur(12px); -webkit-backdrop-filter:blur(12px);
+    border:1px solid #ffffff14; color:var(--text); font-size:17px; padding:9px 13px; border-radius:20px; }
+
+  #hint { position:fixed; top:50%; left:50%; transform:translate(-50%,-50%); color:var(--muted);
+    font-size:14px; text-align:center; max-width:80vw; z-index:4; }
+  #hint .spinner { width:26px; height:26px; margin:0 auto 12px; border-radius:50%;
+    border:3px solid #ffffff22; border-top-color:var(--accent); animation:girar .8s linear infinite; }
+  @keyframes girar { to { transform:rotate(360deg); } }
+
+  #chat { position:fixed; left:0; right:0; bottom:0; z-index:5; display:flex; flex-direction:column;
+    max-height:64vh; pointer-events:none; }
+  #messages { overflow-y:auto; padding:10px 14px 6px; display:flex; flex-direction:column; gap:10px; flex:1;
+    mask-image:linear-gradient(transparent, #000 12%); -webkit-mask-image:linear-gradient(transparent, #000 12%);
+    pointer-events:auto; }
+  .msg { max-width:86%; padding:10px 14px; border-radius:18px; font-size:14.5px; line-height:1.5;
+    white-space:pre-wrap; word-break:break-word; animation:aparecer .22s cubic-bezier(.2,.9,.3,1.2);
+    backdrop-filter:blur(10px); -webkit-backdrop-filter:blur(10px); }
+  @keyframes aparecer { from { opacity:0; transform:translateY(10px) scale(.97); } to { opacity:1; transform:none; } }
+  .msg.user { align-self:flex-end; background:linear-gradient(135deg,var(--accent),var(--accent-2));
+    color:#fff; border-bottom-right-radius:6px; box-shadow:0 4px 18px #5a8bff44; }
+  .msg.bot { align-self:flex-start; background:var(--panel); border:1px solid #ffffff12;
+    border-bottom-left-radius:6px; }
+  .msg.error { align-self:flex-start; background:#2a1518; border:1px solid #e0555566; color:#f0b0b0; }
+
+  #escribiendo { display:none; align-self:flex-start; margin:-2px 0 4px 14px;
+    background:var(--panel); border:1px solid #ffffff12; padding:10px 16px; border-radius:18px;
+    border-bottom-left-radius:6px; pointer-events:auto; }
+  #escribiendo.on { display:flex; gap:5px; align-items:center; }
+  #escribiendo i { width:7px; height:7px; border-radius:50%; background:var(--muted);
+    animation:saltar 1.2s infinite; }
+  #escribiendo i:nth-child(2) { animation-delay:.15s; }
+  #escribiendo i:nth-child(3) { animation-delay:.3s; }
+  @keyframes saltar { 0%,60%,100% { transform:none; opacity:.5; } 30% { transform:translateY(-5px); opacity:1; } }
+
+  #input-row { display:flex; gap:8px; padding:8px 12px calc(12px + env(safe-area-inset-bottom)); pointer-events:auto;
+    align-items:flex-end; }
+  #input { flex:1; background:var(--panel); border:1px solid #ffffff18; color:var(--text);
+    padding:13px 16px; border-radius:24px; font-size:15px; outline:none;
+    backdrop-filter:blur(12px); -webkit-backdrop-filter:blur(12px); transition:border-color .2s; }
+  #input:focus { border-color:var(--accent); }
+  .btn { border:none; border-radius:50%; width:48px; height:48px; font-size:18px; flex-shrink:0;
+    background:linear-gradient(135deg,var(--accent),var(--accent-2)); color:#fff;
+    box-shadow:0 4px 16px #5a8bff55; transition:transform .1s; }
+  .btn:active { transform:scale(.92); }
+  .btn:disabled { opacity:.4; }
+  .btn.sec { background:var(--card-2); box-shadow:none; }
+  #mic.off { background:var(--card-2); }
+  #send.generando { background:var(--danger); box-shadow:0 4px 16px #e0555555; }
+
+  #settings { position:fixed; top:56px; right:12px; bottom:80px; z-index:11; background:var(--panel);
+    backdrop-filter:blur(20px); -webkit-backdrop-filter:blur(20px);
+    padding:14px; border-radius:20px; display:none; flex-direction:column; gap:10px;
+    width:min(93vw,390px); overflow:hidden; border:1px solid #ffffff16;
+    box-shadow:0 12px 48px #000000aa; }
+  #settings.open { display:flex; animation:aparecer .2s ease-out; }
+  #tabs { display:flex; gap:4px; }
+  #tabs button { flex:1; border:none; border-radius:10px; padding:8px 2px; font-size:11.5px;
+    background:var(--card); color:var(--muted); transition:background .15s; }
+  #tabs button.on { background:linear-gradient(135deg,var(--accent),var(--accent-2)); color:#fff; }
+  .panel { display:none; flex-direction:column; gap:9px; overflow-y:auto; flex:1; min-height:0; }
   .panel.on { display:flex; }
-  .panel h3 { font-size:13px; color:var(--accent); margin-top:6px; }
-  .model { background:#0c0c14; border:1px solid #2a2a3a; border-radius:10px; padding:10px;
-    display:flex; flex-direction:column; gap:6px; font-size:13px; }
+  .panel h3 { font-size:12px; color:var(--accent); text-transform:uppercase; letter-spacing:.6px; margin-top:4px; }
+  .nota { font-size:12px; color:var(--muted); }
+  .model { background:var(--card); border:1px solid #ffffff10; border-radius:12px; padding:11px;
+    display:flex; flex-direction:column; gap:7px; font-size:13px; }
   .model .fila { display:flex; align-items:center; justify-content:space-between; gap:6px; }
   .model .nombre { font-weight:600; }
   .model .roles { color:var(--muted); font-size:11px; }
-  .mini { border:none; border-radius:8px; padding:6px 10px; font-size:12px; background:var(--accent); color:#fff; }
-  .mini.off { background:#2a2a3a; }
+  .mini { border:none; border-radius:9px; padding:7px 11px; font-size:12px;
+    background:linear-gradient(135deg,var(--accent),var(--accent-2)); color:#fff; }
+  .mini.off { background:var(--card-2); }
   .mini.del { background:var(--danger); }
-  #importar { display:none; }
-  .importa-label { background:#2a2a3a; color:var(--text); border-radius:8px; padding:8px 12px;
-    font-size:13px; text-align:center; cursor:pointer; }
+  #importar, #fondo-img { display:none; }
+  .importa-label { background:var(--card-2); color:var(--text); border-radius:10px; padding:10px 12px;
+    font-size:13px; text-align:center; cursor:pointer; border:1px dashed #ffffff30; }
   #anim-grid { display:grid; grid-template-columns:repeat(3,1fr); gap:6px; }
-  #anim-grid .mini { padding:9px 4px; }
-  .fila-slider { display:flex; justify-content:space-between; font-size:12px; margin-top:4px; }
+  #anim-grid .mini { padding:10px 4px; }
+  .fila-slider { display:flex; justify-content:space-between; font-size:12.5px; margin-top:2px; }
+  select { background:var(--card); color:var(--text); border:1px solid #ffffff18;
+    border-radius:8px; padding:7px; font-size:13px; }
   #fondos { display:grid; grid-template-columns:repeat(3,1fr); gap:6px; }
-  #fondos button { height:52px; border:2px solid transparent; border-radius:10px; color:#fff; font-size:11px;
-    text-shadow:0 1px 2px #000a; }
+  #fondos button { height:54px; border:2px solid transparent; border-radius:12px; color:#fff; font-size:11px;
+    text-shadow:0 1px 3px #000c; }
   #fondos button.sel { border-color:var(--accent); }
-  #chat { position:fixed; left:0; right:0; bottom:0; z-index:5; display:flex; flex-direction:column;
-    background:linear-gradient(transparent, rgba(14,14,22,.85) 30%); max-height:62vh; }
-  #messages { overflow-y:auto; padding:12px; display:flex; flex-direction:column; gap:8px; flex:1; }
-  .msg { max-width:85%; padding:9px 13px; border-radius:14px; font-size:14px; line-height:1.45;
-    white-space:pre-wrap; word-break:break-word; animation:aparecer .18s ease-out; }
-  @keyframes aparecer { from { opacity:0; transform:translateY(6px); } to { opacity:1; transform:none; } }
-  .msg.user { align-self:flex-end; background:var(--accent); color:#fff; border-bottom-right-radius:4px; }
-  .msg.bot { align-self:flex-start; background:#1d1d2cee; border-bottom-left-radius:4px; }
-  #input-row { display:flex; gap:8px; padding:10px 12px calc(10px + env(safe-area-inset-bottom)); }
-  #input { flex:1; background:var(--panel); border:1px solid #2a2a3a; color:var(--text);
-    padding:12px 14px; border-radius:22px; font-size:15px; outline:none; }
-  #input:focus { border-color:var(--accent); }
-  .btn { border:none; border-radius:50%; width:46px; height:46px; font-size:18px; flex-shrink:0;
-    background:var(--accent); color:#fff; }
-  .btn:disabled { opacity:.4; }
-  #mic.off, #tts-btn.off { background:#2a2a3a; }
-  #hint { position:fixed; top:50%; left:50%; transform:translate(-50%,-50%); color:var(--muted);
-    font-size:14px; text-align:center; max-width:80vw; z-index:4; }
+  #diag { background:var(--card); border-radius:12px; padding:10px; font-family:monospace;
+    font-size:11px; line-height:1.6; overflow-y:auto; white-space:pre-wrap;
+    color:#b8b8cc; max-height:100%; }
+  #juego-overlay { position:fixed; inset:0; z-index:20; background:var(--bg); display:none;
+    flex-direction:column; }
+  #juego-overlay.open { display:flex; }
+  #juego-barra { display:flex; justify-content:space-between; align-items:center; padding:10px 14px; }
+  #juego-barra button { background:var(--card-2); color:var(--text); border:none; border-radius:10px;
+    padding:9px 16px; font-size:13px; }
+  #juego-frame { flex:1; border:none; width:100%; }
 </style>
 <script>
 (function () {
   function mostrar(msg) {
     var h = document.getElementById('hint');
-    if (h) h.textContent = msg;
+    if (h) h.innerHTML = '<div class="spinner"></div>' + msg;
   }
   window.addEventListener('error', function (e) {
     if (e.message) mostrar('Error JS: ' + e.message + (e.filename ? ' @ ' + e.filename.split('/').pop() + ':' + e.lineno : ''));
@@ -107,28 +159,29 @@
   <div id="tabs">
     <button data-tab="modelos" class="on">Modelos</button>
     <button data-tab="voz">Voz</button>
-    <button data-tab="anim">Animaciones</button>
+    <button data-tab="anim">Anim</button>
     <button data-tab="fondo">Fondo</button>
     <button data-tab="juegos">Juegos</button>
+    <button data-tab="diag">Diag</button>
   </div>
 
   <div class="panel on" id="tab-modelos">
-    <h3>Modelos (agregar/quitar sin recompilar)</h3>
+    <h3>Modelos</h3>
     <div id="lista-modelos"></div>
     <label class="importa-label" for="importar">＋ Importar modelo (.gguf)</label>
     <input type="file" id="importar" accept=".gguf">
-    <h3>Reglas (emoción → acción)</h3>
-    <div id="reglas-info" style="font-size:12px;color:var(--muted)">Cargando reglas.json…</div>
     <h3>Motor</h3>
     <button class="mini" id="recargar-motor" style="align-self:flex-start">↻ Cargar modelo activo</button>
+    <div class="nota" id="reglas-info"></div>
   </div>
 
   <div class="panel" id="tab-voz">
-    <div class="fila" style="display:flex;align-items:center;justify-content:space-between;font-size:13px;">
-      <span>Voz (TTS)</span><button class="btn off" id="tts-btn" style="width:38px;height:38px;font-size:15px;">🔊</button>
+    <div style="display:flex;align-items:center;justify-content:space-between;font-size:13.5px;">
+      <span>Respuestas habladas</span>
+      <button class="btn off" id="tts-btn" style="width:40px;height:40px;font-size:15px;">🔊</button>
     </div>
     <h3>Voces</h3>
-    <select id="voz-select" style="width:100%;background:#1a1a2a;color:#e8e8f0;border:none;border-radius:6px;padding:6px;font-size:13px;"></select>
+    <select id="voz-select" style="width:100%;"></select>
     <div class="fila-slider"><span>Velocidad</span><span id="voz-rate-v">1.0</span></div>
     <input type="range" id="voz-rate" min="0.5" max="1.5" step="0.1" value="1" style="width:100%;">
     <div class="fila-slider"><span>Tono</span><span id="voz-pitch-v">1.0</span></div>
@@ -136,8 +189,8 @@
   </div>
 
   <div class="panel" id="tab-anim">
-    <h3>Gestos y emociones</h3>
-    <div style="font-size:12px;color:var(--muted)">Toca para probar. La IA también los usa según su emoción.</div>
+    <h3>Gestos</h3>
+    <div class="nota">Toca para probar. La IA también los usa según su emoción.</div>
     <div id="anim-grid"></div>
   </div>
 
@@ -145,7 +198,7 @@
     <h3>Fondo del avatar</h3>
     <div id="fondos"></div>
     <label class="importa-label" for="fondo-img">🖼 Cargar imagen propia…</label>
-    <input type="file" id="fondo-img" accept="image/*" style="display:none">
+    <input type="file" id="fondo-img" accept="image/*">
     <button class="mini off" id="fondo-borrar" style="align-self:flex-start">✕ Quitar imagen</button>
   </div>
 
@@ -156,23 +209,30 @@
     <button class="mini" data-juego="poker">🂡 Poker</button>
     <button class="mini" data-juego="ludo">🎲 Ludo</button>
   </div>
-</div>
 
+  <div class="panel" id="tab-diag">
+    <h3>Diagnóstico</h3>
+    <div class="nota">Estado real del puente y del motor. Si algo falla, esto es lo que hay que copiar.</div>
+    <button class="mini" id="diag-refrescar" style="align-self:flex-start">↻ Refrescar</button>
+    <div id="diag">…</div>
+  </div>
+</div>
+<div id="hint"><div class="spinner"></div>Cargando avatar…</div>
+<div id="chat">
+  <div id="messages"></div>
+  <div id="escribiendo"><i></i><i></i><i></i></div>
+  <div id="input-row">
+    <button class="btn off" id="mic">🎙</button>
+    <input id="input" placeholder="Escribe algo…" autocomplete="off">
+    <button class="btn" id="send">➤</button>
+  </div>
+</div>
 <div id="juego-overlay">
   <div id="juego-barra">
     <span id="juego-titulo" style="font-size:14px"></span>
     <button id="juego-cerrar">✕ Cerrar</button>
   </div>
   <iframe id="juego-frame"></iframe>
-</div>
-<div id="hint">Cargando avatar…</div>
-<div id="chat">
-  <div id="messages"></div>
-  <div id="input-row">
-    <button class="btn off" id="mic">🎙</button>
-    <input id="input" placeholder="Escribe algo…" autocomplete="off">
-    <button class="btn" id="send">➤</button>
-  </div>
 </div>
 
 <script type="module">
@@ -185,7 +245,6 @@ const EMOTIONS = ['happy','sad','angry','relaxed','surprised','neutral'];
 const EMOTION_MAP = { feliz:'happy', triste:'sad', enojado:'angry', enfadado:'angry',
   relajado:'relaxed', sorprendido:'surprised', neutral:'neutral',
   happy:'happy', sad:'sad', angry:'angry', relaxed:'relaxed', surprised:'surprised' };
-
 const EMOTION_GESTO = { happy:'clapping', sad:'sad', angry:'angry',
   relaxed:'relax', surprised:'surprised' };
 
@@ -211,8 +270,7 @@ const $ = (id) => document.getElementById(id);
 const history = [];
 let vrm = null, mixer = null;
 let clips = {}, acciones = {};
-let idleAction = null, gestoActual = null;
-let fades = [];
+let idleAction = null, gestoActual = null, gestoTimer = null;
 let curEmo = 'neutral', prevEmo = 'neutral', emoWeight = 1, emoHold = 0;
 let blinkTimer = 2, blinkPhase = -1;
 let mouthOpen = 0, ttsActive = false;
@@ -244,40 +302,42 @@ const loader = new GLTFLoader();
 loader.register((parser) => new VRMLoaderPlugin(parser));
 loader.register((parser) => new VRMAnimationLoaderPlugin(parser));
 
-function fadeA(action, target, dur = 0.3) {
-  if (!action) return;
-  fades.push({ a: action, t: target, v: 1 / Math.max(0.01, dur) });
+function activarIdle(dur = 0.4) {
+  if (!mixer || !clips.idle) return;
+  if (!idleAction) idleAction = mixer.clipAction(clips.idle);
+  if (gestoTimer) { clearTimeout(gestoTimer); gestoTimer = null; }
+  if (gestoActual && acciones[gestoActual]) acciones[gestoActual].fadeOut(dur);
+  gestoActual = null;
+  idleAction.reset();
+  idleAction.setLoop(THREE.LoopRepeat, Infinity);
+  idleAction.setEffectiveWeight(0);
+  idleAction.fadeIn(dur);
+  idleAction.play();
 }
 
 function reproducirAnim(nombre, opts = {}) {
   if (!mixer || !clips[nombre]) return false;
-  if (nombre === 'idle') {
-    if (gestoActual && acciones[gestoActual]) fadeA(acciones[gestoActual], 0, 0.4);
-    gestoActual = null;
-    fadeA(idleAction, 1, 0.4);
-    return true;
-  }
+  if (nombre === 'idle') { activarIdle(0.4); return true; }
   if (gestoActual === nombre) return true;
-  const a = acciones[nombre] || (acciones[nombre] = mixer.clipAction(clips[nombre]));
+  const clip = clips[nombre];
+  const a = acciones[nombre] || (acciones[nombre] = mixer.clipAction(clip));
   const loop = !!opts.loop;
   a.reset();
   a.setLoop(loop ? THREE.LoopRepeat : THREE.LoopOnce, loop ? Infinity : 1);
   a.clampWhenFinished = !loop;
-  a.setEffectiveWeight(0);
+  a.setEffectiveWeight(1);
   a.play();
-  fadeA(a, 1, 0.3);
-  if (gestoActual && acciones[gestoActual]) fadeA(acciones[gestoActual], 0, 0.3);
-  else if (idleAction) fadeA(idleAction, 0, 0.3);
+  if (gestoActual && acciones[gestoActual]) acciones[gestoActual].fadeOut(0.3);
+  else if (idleAction) idleAction.fadeOut(0.3);
   gestoActual = nombre;
+  if (gestoTimer) clearTimeout(gestoTimer);
+  const finMs = (clip.duration || 2) * 1000 + 700;
+  gestoTimer = setTimeout(() => { if (gestoActual === nombre) activarIdle(0.45); }, finMs);
   return true;
 }
 
 function onMixerFinished(e) {
-  if (gestoActual && e.action === acciones[gestoActual]) {
-    fadeA(e.action, 0, 0.45);
-    if (idleAction) fadeA(idleAction, 1, 0.45);
-    gestoActual = null;
-  }
+  if (gestoActual && e.action === acciones[gestoActual]) activarIdle(0.45);
 }
 
 async function initAvatar() {
@@ -295,27 +355,31 @@ async function initAvatar() {
         const anim = g.userData.vrmAnimations?.[0];
         if (!anim) continue;
         clips[def.id] = createVRMAnimationClip(anim, vrm);
-        if (def.base) {
-          idleAction = mixer.clipAction(clips[def.id]);
-          idleAction.setLoop(THREE.LoopRepeat, Infinity);
-          idleAction.play();
-        }
       } catch (e) { console.error('anim ' + def.id, e); }
     }
+    activarIdle(0.01);
     const hint = $('hint'); if (hint) hint.remove();
-    setTimeout(() => reproducirAnim('goodbye'), 350);
+    setTimeout(() => reproducirAnim('goodbye'), 400);
   } catch (e) {
-    $('hint').textContent = 'No se pudo cargar el avatar: ' + e.message +
-      '\nCopia AvatarSample_A.vrm e idle.vrma a assets/www/';
+    $('hint').innerHTML = '⚠️ No se pudo cargar el avatar: ' + e.message;
     console.error(e);
   }
 }
 initAvatar();
 
+setInterval(() => {
+  if (!mixer || !idleAction || gestoActual) return;
+  if (!idleAction.isRunning()) idleAction.play();
+  if (idleAction.getEffectiveWeight() < 0.9) {
+    idleAction.setEffectiveWeight(Math.min(1, idleAction.getEffectiveWeight() + 0.15));
+  }
+}, 2000);
+
 window.__animaciones = {
   lista: () => Object.keys(clips),
   activo: () => gestoActual || 'idle',
   reproducir: (n, o) => reproducirAnim(n, o || {}),
+  forzarIdle: () => activarIdle(0.2),
 };
 
 function setEmotion(name) {
@@ -350,17 +414,7 @@ function applyEmotions(dt) {
 const clock = new THREE.Clock();
 renderer.setAnimationLoop(() => {
   const dt = clock.getDelta();
-  if (mixer) {
-    for (let i = fades.length - 1; i >= 0; i--) {
-      const f = fades[i];
-      const w = f.a.getEffectiveWeight();
-      const nw = Math.abs(f.t - w) < 0.005 ? f.t : w + (f.t - w) * Math.min(1, f.v * dt);
-      f.a.setEffectiveWeight(nw);
-      if (f.t === 0 && nw === 0 && f.a !== idleAction) { f.a.stop(); fades.splice(i, 1); }
-      else if (nw === f.t) fades.splice(i, 1);
-    }
-    mixer.update(dt);
-  }
+  if (mixer) mixer.update(dt);
   applyEmotions(dt);
   if (vrm) vrm.update(dt);
   renderer.render(scene, camera);
@@ -369,9 +423,9 @@ renderer.setAnimationLoop(() => {
 function escapeHtml(s) {
   return s.replace(/[&<>"']/g, (c) => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 }
-function addMsg(role, html) {
+function addMsg(role, html, claseExtra) {
   const div = document.createElement('div');
-  div.className = 'msg ' + (role === 'user' ? 'user' : 'bot');
+  div.className = 'msg ' + (role === 'user' ? 'user' : 'bot') + (claseExtra ? ' ' + claseExtra : '');
   div.innerHTML = html;
   $('messages').appendChild(div);
   $('messages').scrollTop = $('messages').scrollHeight;
@@ -383,7 +437,7 @@ async function typeText(div, text) {
     div.textContent = text.slice(0, i + step);
     if (!ttsActive) mouthOpen = 0.12 + Math.abs(Math.sin(performance.now() / 70)) * 0.25;
     $('messages').scrollTop = $('messages').scrollHeight;
-    await new Promise(r => setTimeout(r, 28));
+    await new Promise(r => setTimeout(r, 24));
   }
   div.textContent = text;
   if (!ttsActive) mouthOpen = 0;
@@ -417,80 +471,103 @@ function speak(text) {
   speechSynthesis.speak(u);
 }
 
-function setStatus(text, ok) {
+function setStatus(text, modo) {
   $('status-text').textContent = text;
-  $('status').classList.toggle('ok', !!ok);
+  $('status').classList.toggle('ok', modo === 'ok');
+  $('status').classList.toggle('err', modo === 'err');
 }
-const STATUS_TXT = { listo: 'motor listo', sin_modelo: 'sin modelo — importa uno en ⚙',
-  modelo_pendiente: 'modelo cargando…', generando: 'escribiendo…', error: 'error cargando modelo' };
+const STATUS_TXT = { listo: ['motor listo', 'ok'], sin_modelo: ['sin modelo — importa uno en ⚙', 'err'],
+  modelo_pendiente: ['modelo cargando…', ''], generando: ['escribiendo…', 'ok'], error: ['error de motor', 'err'] };
 
 function refrescarEstado() {
-  if (!tieneBridge) { setStatus('sin puente nativo', false); return; }
+  if (!tieneBridge) { setStatus('sin puente nativo', 'err'); return; }
   const s = Android.engineStatus();
-  setStatus(STATUS_TXT[s] || s, s === 'listo');
+  const [txt, modo] = STATUS_TXT[s] || [s, ''];
+  setStatus(txt, modo);
 }
-window.onEngineStatus = (estado) => setStatus(STATUS_TXT[estado] || estado, estado === 'listo');
+window.onEngineStatus = (estado) => {
+  const [txt, modo] = STATUS_TXT[estado] || [estado, ''];
+  setStatus(txt, modo);
+};
 
 const pending = {};
 let reqId = 0;
+let streaming = null;
 
-function bridgeChat(messages, maxTokens, temperature) {
-  return new Promise((resolve) => {
-    const id = 'r' + (++reqId);
-    pending[id] = resolve;
-    Android.chat(id, JSON.stringify(messages), maxTokens, temperature);
-  });
+function bridgeChat(id, messages, maxTokens, temperature) {
+  Android.chat(id, JSON.stringify(messages), maxTokens, temperature);
 }
 window.onChatResult = (id, json) => {
   const r = pending[id];
   if (r) { delete pending[id]; r(json); }
 };
+window.onChatToken = (json) => {
+  try { if (typeof json === 'string') json = JSON.parse(json); } catch (e) { return; }
+  if (!streaming || streaming.id !== json.id) return;
+  streaming.acumulado += json.pieza || '';
+  let visible = streaming.acumulado;
+  const emo = visible.match(/\[emoci[oó]n:\s*[a-záéíóúñ]+\s*\]/i);
+  if (emo) visible = visible.replace(emo[0], '');
+  streaming.div.textContent = visible;
+  if (!ttsActive) mouthOpen = 0.15 + Math.abs(Math.sin(performance.now() / 80)) * 0.3;
+  $('messages').scrollTop = $('messages').scrollHeight;
+};
 
 let busy = false;
 async function send() {
-  if (busy || !tieneBridge) return;
+  if (busy) {
+    if (tieneBridge) Android.cancelarChat();
+    return;
+  }
+  if (!tieneBridge) { addMsg('bot', '⚠️ La app no está conectada al motor nativo.', 'error'); return; }
   const text = $('input').value.trim();
   if (!text) return;
   $('input').value = '';
   addMsg('user', escapeHtml(text));
   history.push({ role: 'user', content: text });
   busy = true;
-  $('send').disabled = true;
-  const div = addMsg('bot', '…');
+  $('send').textContent = '✕';
+  $('send').classList.add('generando');
+  $('escribiendo').classList.add('on');
+  const div = addMsg('bot', '');
   reproducirAnim('thinking');
-  try {
-    const fecha = new Date().toLocaleDateString('es-ES',
-      { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric',
-        hour: '2-digit', minute: '2-digit' });
-    const messages = [{ role: 'system', content: SYSTEM_PROMPT + ' Hoy es ' + fecha + '.' },
-                      ...history.slice(-12)];
-    const t0 = performance.now();
-    const tic = setInterval(() => {
-      const s = Math.floor((performance.now() - t0) / 1000);
-      if (busy) div.textContent = '… (' + s + 's)';
-    }, 1000);
-    let resp;
-    try {
-      resp = await bridgeChat(messages, 256, 0.7);
-    } finally {
-      clearInterval(tic);
-    }
-    if (resp.error) throw new Error(resp.error);
-    let content = resp.content || '';
-    const emo = content.match(/\[emoci[oó]n:\s*([a-záéíóúñ]+)\s*\]/i);
-    if (emo) { setEmotion(emo[1]); content = content.replace(emo[0], '').trim(); }
-    const act = content.match(/\[acci[oó]n:\s*([a-záéíóúñ]+)\s*\]/i);
-    if (act) content = content.replace(act[0], '').trim();
-    history.push({ role: 'assistant', content });
-    speak(content);
-    await typeText(div, content);
-  } catch (e) {
-    div.textContent = '⚠️ ' + e.message;
-  } finally {
+  const idPromesa = 'r' + (++reqId);
+  streaming = { id: idPromesa, div, acumulado: '' };
+
+  const finalizar = () => {
     busy = false;
-    $('send').disabled = false;
+    streaming = null;
+    $('send').textContent = '➤';
+    $('send').classList.remove('generando');
+    $('escribiendo').classList.remove('on');
     refrescarEstado();
-  }
+  };
+  const resolver = (resp) => {
+    $('escribiendo').classList.remove('on');
+    if (resp.error) {
+      div.classList.add('error');
+      div.textContent = '⚠️ ' + resp.error;
+    } else {
+      let content = resp.content || streaming?.acumulado || '';
+      const emo = content.match(/\[emoci[oó]n:\s*([a-záéíóúñ]+)\s*\]/i);
+      if (emo) { setEmotion(emo[1]); content = content.replace(emo[0], '').trim(); }
+      const act = content.match(/\[acci[oó]n:\s*([a-záéíóúñ]+)\s*\]/i);
+      if (act) content = content.replace(act[0], '').trim();
+      history.push({ role: 'assistant', content });
+      div.textContent = '';
+      speak(content);
+      typeText(div, content);
+    }
+    finalizar();
+  };
+  pending[idPromesa] = resolver;
+
+  const fecha = new Date().toLocaleDateString('es-ES',
+    { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric',
+      hour: '2-digit', minute: '2-digit' });
+  const messages = [{ role: 'system', content: SYSTEM_PROMPT + ' Hoy es ' + fecha + '.' },
+                    ...history.slice(-12)];
+  bridgeChat(idPromesa, messages, 256, 0.7);
 }
 
 function renderModelos() {
@@ -499,14 +576,14 @@ function renderModelos() {
   lista.innerHTML = '';
   const modelos = JSON.parse(Android.listModels());
   if (!modelos.length) {
-    lista.innerHTML = '<div style="font-size:12px;color:var(--muted)">Aún no hay modelos. Importa un .gguf abajo.</div>';
+    lista.innerHTML = '<div class="nota">Aún no hay modelos. Importa un .gguf abajo.</div>';
     return;
   }
   for (const m of modelos) {
     const div = document.createElement('div');
     div.className = 'model';
     div.innerHTML = `<div class="fila"><span class="nombre">${escapeHtml(m.nombre)}</span>
-      ${m.activo ? '<span style="color:#4cd97c;font-size:11px">ACTIVO</span>' : ''}</div>
+      ${m.activo ? '<span style="color:var(--ok);font-size:11px">ACTIVO</span>' : ''}</div>
       <div class="roles">${escapeHtml((m.roles||[]).join(', '))} · ${escapeHtml(m.gguf || 'sin .gguf')}</div>`;
     const fila = document.createElement('div');
     fila.className = 'fila';
@@ -530,8 +607,21 @@ document.querySelectorAll('#tabs button').forEach((b) => {
   b.addEventListener('click', () => {
     document.querySelectorAll('#tabs button').forEach((x) => x.classList.toggle('on', x === b));
     document.querySelectorAll('.panel').forEach((p) => p.classList.toggle('on', p.id === 'tab-' + b.dataset.tab));
+    if (b.dataset.tab === 'modelos') { renderModelos(); refrescarEstado(); renderVoz(); }
+    if (b.dataset.tab === 'diag') renderDiag();
   });
 });
+
+function renderDiag() {
+  if (!tieneBridge) { $('diag').textContent = 'sin puente nativo'; return; }
+  let d;
+  try { d = JSON.parse(Android.diagnostico()); } catch (e) { $('diag').textContent = 'diagnóstico ilegible'; return; }
+  const m = d.ultimas_metricsas || {};
+  const tps = m.tps ? `⚡ última generación: ${m.tokens} tokens en ${(m.ms/1000).toFixed(1)}s (${m.tps} tok/s)` : '(aún no hay generaciones)';
+  $('diag').textContent =
+    `puente: ${d.puente}\nestado: ${d.estado}\nmodelo: ${d.modelo || 'ninguno'}\ncontexto: ${d.contexto}\n\n${tps}\n\n${(d.logs || []).join('\n')}`;
+}
+$('diag-refrescar').addEventListener('click', renderDiag);
 
 function renderAnimGrid() {
   const grid = $('anim-grid');
@@ -548,7 +638,7 @@ function renderAnimGrid() {
 renderAnimGrid();
 
 const FONDOS = [
-  { id:'grad1', label:'Noche', css:'linear-gradient(160deg,#1a1440 0%,#0e0e16 55%,#241a3a 100%)' },
+  { id:'grad1', label:'Nebulosa', css:'radial-gradient(120% 90% at 50% 0%, #221a4a 0%, #0b0b14 60%, #141024 100%)' },
   { id:'grad2', label:'Aurora', css:'linear-gradient(135deg,#0f3d2e 0%,#0e0e16 60%,#123a4a 100%)' },
   { id:'grad3', label:'Atardecer', css:'linear-gradient(180deg,#3a1a2e 0%,#1a0f16 60%,#4a2a1a 100%)' },
   { id:'grad4', label:'Rosa', css:'linear-gradient(160deg,#3a1a3a 0%,#1a0e16 60%,#2a1a4a 100%)' },
@@ -577,23 +667,6 @@ function renderFondos() {
     cont.appendChild(b);
   }
 }
-const JUEGOS = { pong:'🏓 Pong', ajedrez:'♟ Ajedrez', poker:'🂡 Poker', ludo:'🎲 Ludo' };
-function abrirJuego(id) {
-  if (!JUEGOS[id]) return;
-  $('juego-titulo').textContent = JUEGOS[id];
-  $('juego-frame').src = './juegos/' + id + '.html';
-  $('juego-overlay').classList.add('open');
-}
-function cerrarJuego() {
-  $('juego-overlay').classList.remove('open');
-  $('juego-frame').src = 'about:blank';
-}
-window.__juegos = { abrir: abrirJuego, cerrar: cerrarJuego, abierto: () => $('juego-overlay').classList.contains('open') };
-document.querySelectorAll('#tab-juegos [data-juego]').forEach((b) => {
-  b.addEventListener('click', () => abrirJuego(b.dataset.juego));
-});
-$('juego-cerrar').addEventListener('click', cerrarJuego);
-
 aplicarFondo();
 renderFondos();
 $('fondo-img').addEventListener('change', () => {
@@ -613,15 +686,32 @@ $('fondo-borrar').addEventListener('click', () => {
   aplicarFondo(); renderFondos();
 });
 
+const JUEGOS = { pong:'🏓 Pong', ajedrez:'♟ Ajedrez', poker:'🂡 Poker', ludo:'🎲 Ludo' };
+function abrirJuego(id) {
+  if (!JUEGOS[id]) return;
+  $('juego-titulo').textContent = JUEGOS[id];
+  $('juego-frame').src = './juegos/' + id + '.html';
+  $('juego-overlay').classList.add('open');
+}
+function cerrarJuego() {
+  $('juego-overlay').classList.remove('open');
+  $('juego-frame').src = 'about:blank';
+}
+window.__juegos = { abrir: abrirJuego, cerrar: cerrarJuego, abierto: () => $('juego-overlay').classList.contains('open') };
+document.querySelectorAll('#tab-juegos [data-juego]').forEach((b) => {
+  b.addEventListener('click', () => abrirJuego(b.dataset.juego));
+});
+$('juego-cerrar').addEventListener('click', cerrarJuego);
+
 $('settings-btn').addEventListener('click', () => {
   $('settings').classList.toggle('open');
   if ($('settings').classList.contains('open')) { renderModelos(); refrescarEstado(); renderVoz(); }
 });
 $('importar').addEventListener('change', () => {
-  if ($('importar').files.length) setStatus('importando modelo…', false);
+  if ($('importar').files.length) setStatus('importando modelo…', '');
 });
 $('recargar-motor').addEventListener('click', () => {
-  if (tieneBridge) { setStatus('modelo cargando…', false); Android.cargarModelo(); }
+  if (tieneBridge) { setStatus('modelo cargando…', ''); Android.cargarModelo(); }
 });
 $('tts-btn').classList.toggle('off', !cfgTts);
 $('tts-btn').addEventListener('click', () => {
@@ -684,7 +774,7 @@ $('voz-pitch').addEventListener('input', () => {
 });
 
 $('send').addEventListener('click', send);
-$('input').addEventListener('keydown', (e) => { if (e.key === 'Enter') send(); });
+$('input').addEventListener('keydown', (e) => { if (e.key === 'Enter' && !busy) send(); });
 
 let recog = null;
 let escuchando = false;
@@ -699,6 +789,7 @@ window.onEscuchaError = (c) => {
   escuchando = false;
   $('mic').classList.add('off');
   if (c === -1) alert('Permiso de micrófono denegado');
+  else if (c === -2) alert('Reconocimiento de voz no disponible en este dispositivo');
   else if (c !== 5 && c !== 7) alert('Error de reconocimiento: ' + c);
 };
 window.onEscuchaRms = (v) => { if (escuchando) mouthOpen = Math.min(0.5, v / 60); };
@@ -730,6 +821,7 @@ $('mic').addEventListener('click', () => {
   $('mic').classList.remove('off');
 });
 
+$('reglas-info').textContent = tieneBridge ? 'Emociones → gestos automáticos activos.' : '';
 refrescarEstado();
 if (tieneBridge) Android.cargarModelo();
 setInterval(refrescarEstado, 5000);

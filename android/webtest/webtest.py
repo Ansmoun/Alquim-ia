@@ -29,7 +29,8 @@ FALLOS = []
 
 MIME = {
     "html": "text/html", "js": "text/javascript", "mjs": "text/javascript",
-    "css": "text/css", "json": "application/json", "vrm": "model/gltf-binary",
+    "css": "text/css", "json": "application/json",
+    "vrm": "model/gltf-binary", "vrma": "model/gltf-binary", "glb": "model/gltf-binary",
     "png": "image/png", "jpg": "image/jpeg", "jpeg": "image/jpeg",
     "svg": "image/svg+xml",
 }
@@ -191,6 +192,53 @@ def main():
         chequear("movimiento e2e aceptado y respondido por el motor", mover >= 1, f"ultimas={mover}")
         pagina_aj.close()
 
+        print("— diagnóstico —")
+        pagina.click("#settings-btn")
+        pagina.wait_for_timeout(200)
+        pagina.click("#tabs button[data-tab='diag']")
+        pagina.click("#diag-refrescar")
+        pagina.wait_for_timeout(300)
+        diag = pagina.evaluate("document.getElementById('diag').textContent")
+        chequear("diagnóstico muestra puente y estado", "puente:" in diag and "estado:" in diag, diag[:80])
+        chequear("diagnóstico muestra métricas", "tok/s" in diag, diag[:120])
+        pagina.click("#settings-btn")
+        pagina.wait_for_timeout(200)
+
+        print("— error del motor (modo error) —")
+        pag_err = contexto.new_page()
+        pag_err.add_init_script("window.__mockConfig = { modoChat: 'error' }")
+        pag_err.add_init_script(MOCK.read_text())
+        pag_err.goto(f"https://{HOST}/index.html")
+        pag_err.wait_for_function("document.getElementById('hint') === null", timeout=20000)
+        pag_err.fill("#input", "prueba de fallo")
+        pag_err.click("#send")
+        try:
+            pag_err.wait_for_selector(".msg.error", timeout=10000)
+            ok = True
+        except Exception:
+            ok = False
+        chequear("error del motor se muestra en pantalla", ok)
+        txt_err = pag_err.evaluate("(() => { const e = document.querySelector('.msg.error'); return e ? e.textContent : ''; })()")
+        chequear("mensaje de error es claro", "No hay modelo" in txt_err or "motor" in txt_err.lower(), txt_err)
+        pag_err.close()
+
+        print("— cancelación (modo mudo) —")
+        pag_m = contexto.new_page()
+        pag_m.add_init_script("window.__mockConfig = { modoChat: 'mudo' }")
+        pag_m.add_init_script(MOCK.read_text())
+        errs_m = []
+        pag_m.on("pageerror", lambda e: errs_m.append(str(e)))
+        pag_m.goto(f"https://{HOST}/index.html")
+        pag_m.wait_for_function("document.getElementById('hint') === null", timeout=30000)
+        pag_m.fill("#input", "responde lento")
+        pag_m.click("#send")
+        pag_m.wait_for_timeout(300)
+        pag_m.click("#send")
+        pag_m.wait_for_timeout(500)
+        chequear("cancelarChat llega al puente",
+                 pag_m.evaluate("window.__mockBridge.llamadas.cancelarChat") == 1)
+        pag_m.close()
+
         print("— chat —")
         pagina.fill("#input", "hola, ¿quién eres?")
         pagina.click("#send")
@@ -215,6 +263,8 @@ def main():
         chequear("mensajes llegan al puente (system+user)",
                  llamadas >= 1 and pagina.evaluate("window.__mockBridge.historial[0][0].role") == "system",
                  f"{llamadas} llamadas")
+        n_tokens = pagina.evaluate("window.__mockBridge.llamadas.tokens.length")
+        chequear("tokens en streaming llegan (>=5)", n_tokens >= 5, f"hay {n_tokens}")
         pagina.wait_for_function(
             "window.__mockBridge.llamadas.ttsHablar.length >= 1", timeout=10000)
         hablados = pagina.evaluate("window.__mockBridge.llamadas.ttsHablar")

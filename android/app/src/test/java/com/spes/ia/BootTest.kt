@@ -51,4 +51,23 @@ class BootTest {
 
         controller.pause().stop().destroy()
     }
+
+    @Test
+    fun versionYDiagnostico() {
+        val controller = Robolectric.buildActivity(MainActivity::class.java)
+        controller.setup()
+        val puente = controller.get().Bridge()
+
+        assertEquals(MainActivity.VERSION_PUENTE, puente.version())
+
+        val diag = org.json.JSONObject(puente.diagnostico())
+        assertEquals(MainActivity.VERSION_PUENTE, diag.getString("puente"))
+        assertTrue(diag.has("estado"))
+        assertTrue(diag.has("logs"))
+        assertTrue(diag.getJSONArray("logs").length() > 0)
+
+        puente.cancelarChat()
+
+        controller.pause().stop().destroy()
+    }
 }

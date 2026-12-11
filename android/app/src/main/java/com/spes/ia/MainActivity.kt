@@ -8,6 +8,7 @@ import android.webkit.JavascriptInterface
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
+import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.Toast
@@ -18,6 +19,9 @@ import com.spes.ia.voz.SttManager
 import com.spes.ia.voz.TtsManager
 import org.json.JSONArray
 import org.json.JSONObject
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
 
@@ -34,20 +38,39 @@ class MainActivity : Activity() {
     private var engineHandle: Long = 0L
     private var importTargetName: String? = null
 
-    private val historial = JSONArray()
+    private val diagnostico = ArrayDeque<String>()
+    private val ultimoRendimiento = JSONObject()
+
+    private fun logDiag(evento: String) {
+        val marca = SimpleDateFormat("HH:mm:ss", Locale.US).format(Date())
+        synchronized(diagnostico) {
+            diagnostico.addLast("[$marca] $evento")
+            while (diagnostico.size > 40) diagnostico.removeFirst()
+        }
+    }
 
     @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         registry = ModelRegistry(this)
         rules = RuleEngine(this)
-        try { tts = TtsManager(this) { evaluarJs(it) } } catch (e: Throwable) { }
-        try { stt = SttManager(this) { evaluarJs(it) } } catch (e: Throwable) { }
+        try { tts = TtsManager(this) { evaluarJs(it) } } catch (e: Throwable) { logDiag("TTS no disponible: ${e.message}") }
+        try { stt = SttManager(this) { evaluarJs(it) } } catch (e: Throwable) { logDiag("STT no disponible: ${e.message}") }
+        LlamaEngine.escuchaTokens = { id, pieza ->
+            val json = JSONObject()
+            try {
+                json.put("id", id)
+                json.put("pieza", pieza)
+                evaluarJs("window.onChatToken && window.onChatToken(${json.toString()})")
+            } catch (_: Exception) { }
+        }
+        logDiag("app iniciada (puente ${VERSION_PUENTE})")
 
         webView = WebView(this)
         webView.settings.javaScriptEnabled = true
         webView.settings.domStorageEnabled = true
         webView.settings.allowFileAccess = true
+        webView.settings.cacheMode = WebSettings.LOAD_NO_CACHE
         webView.webViewClient = object : WebViewClient() {
             override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean = false
             override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? {
@@ -59,7 +82,7 @@ class MainActivity : Activity() {
                     "js", "mjs" -> "text/javascript"
                     "css" -> "text/css"
                     "json" -> "application/json"
-                    "vrm" -> "model/gltf-binary"
+                    "vrm", "vrma", "glb" -> "model/gltf-binary"
                     "png" -> "image/png"
                     "jpg", "jpeg" -> "image/jpeg"
                     "svg" -> "image/svg+xml"
@@ -67,7 +90,9 @@ class MainActivity : Activity() {
                 }
                 return try {
                     val stream = assets.open("www/$ruta")
-                    WebResourceResponse(mime, if (mime == "text/html") "utf-8" else null, stream)
+                    val respuesta = WebResourceResponse(mime, if (mime == "text/html") "utf-8" else null, stream)
+                    respuesta.responseHeaders = mapOf("Cache-Control" to "no-store, no-cache, must-revalidate")
+                    respuesta
                 } catch (e: Exception) { null }
             }
         }
@@ -92,7 +117,7 @@ class MainActivity : Activity() {
             }
         }
         webView.addJavascriptInterface(Bridge(), "Android")
-        webView.loadUrl("https://$HOST_ASSETS/index.html")
+        webView.loadUrl("https://$HOST_ASSETS/index.html?v=$VERSION_PUENTE")
         setContentView(webView)
     }
 
@@ -115,6 +140,7 @@ class MainActivity : Activity() {
         } catch (e: Exception) { false }
         callback?.onReceiveValue(null)
         runOnUiThread {
+            logDiag(if (ok) "modelo importado: $nombre" else "error importando $nombre")
             Toast.makeText(this, if (ok) "Modelo importado" else "Error al importar", Toast.LENGTH_SHORT).show()
             webView.evaluateJavascript("window.onModelImported($ok)", null)
         }
@@ -145,17 +171,38 @@ class MainActivity : Activity() {
                     modelo == null -> "sin_modelo"
                     engineHandle != 0L -> "listo"
                     else -> {
-                        val h = LlamaEngine.loadModel(
-                            modelo.absolutePath, registry.contextoActivo(), 4)
-                        if (h != 0L) { engineHandle = h; "listo" } else "error"
+                        if (!LlamaEngine.cargar()) {
+                            logDiag("ERROR: librería nativa spes-llama no disponible")
+                            "error"
+                        } else {
+                            logDiag("cargando modelo ${modelo.name}…")
+                            val t0 = System.currentTimeMillis()
+                            val h = LlamaEngine.loadModel(
+                                modelo.absolutePath, registry.contextoActivo(), 4)
+                            val dt = System.currentTimeMillis() - t0
+                            if (h != 0L) {
+                                engineHandle = h
+                                logDiag("modelo listo en ${dt / 1000.0}s (${modelo.name})")
+                                "listo"
+                            } else {
+                                logDiag("ERROR: loadModel devolvió null (${modelo.name})")
+                                "error"
+                            }
+                        }
                     }
                 }
-            } catch (e: Exception) { "error" }
+            } catch (e: Exception) {
+                logDiag("ERROR cargando modelo: ${e.message}")
+                "error"
+            }
             runOnUiThread { onDone(respuesta) }
         }
     }
 
     inner class Bridge {
+        @JavascriptInterface
+        fun version(): String = VERSION_PUENTE
+
         @JavascriptInterface
         fun engineStatus(): String {
             if (generando.get()) return "generando"
@@ -165,6 +212,23 @@ class MainActivity : Activity() {
                 activo == null -> "sin_modelo"
                 else -> "modelo_pendiente"
             }
+        }
+
+        @JavascriptInterface
+        fun diagnostico(): String {
+            val out = JSONObject()
+            try {
+                val logs = JSONArray()
+                synchronized(diagnostico) { for (l in diagnostico) logs.put(l) }
+                out.put("logs", logs)
+                out.put("puente", VERSION_PUENTE)
+                out.put("estado", engineStatus())
+                val activo = registry.rutaModeloActivo()
+                out.put("modelo", activo?.name ?: JSONObject.NULL)
+                out.put("contexto", registry.contextoActivo())
+                out.put("ultimas_metricsas", ultimoRendimiento)
+            } catch (_: Exception) { }
+            return out.toString()
         }
 
         @JavascriptInterface
@@ -183,6 +247,7 @@ class MainActivity : Activity() {
                 executor.execute {
                     LlamaEngine.freeModel(engineHandle)
                     engineHandle = 0L
+                    logDiag("modelo cambiado, descargando motor…")
                     cargarModeloActivo { estado ->
                         runOnUiThread { webView.evaluateJavascript("window.onEngineStatus('$estado')", null) }
                     }
@@ -197,30 +262,55 @@ class MainActivity : Activity() {
         fun asignarRol(id: String, rol: String): Boolean = registry.guardarRol(id, rol)
 
         @JavascriptInterface
+        fun cancelarChat() {
+            if (generando.get()) {
+                LlamaEngine.cancelar()
+                logDiag("generación cancelada por el usuario")
+            }
+        }
+
+        @JavascriptInterface
         fun chat(id: String, messagesJson: String, maxTokens: Int, temperature: Float) {
             executor.execute {
-                val mensaje = try {
+                val respuesta = JSONObject()
+                try {
                     val estado = engineStatus()
                     if (estado != "listo") {
-                        JSONObject().put("error", "motor no listo ($estado)")
+                        respuesta.put("error", when (estado) {
+                            "sin_modelo" -> "No hay modelo cargado: importa un .gguf en ⚙ → Modelos"
+                            "modelo_pendiente" -> "El modelo aún se está cargando, espera unos segundos"
+                            else -> "El motor no está listo ($estado)"
+                        })
                     } else {
                         generando.set(true)
                         val prompt = construirPrompt(JSONArray(messagesJson))
-                        val texto = LlamaEngine.completion(engineHandle, prompt, maxTokens, temperature)
+                        val bruto = LlamaEngine.completion(engineHandle, prompt, maxTokens, temperature)
                         generando.set(false)
-                        if (texto.isBlank()) {
-                            JSONObject().put("error", "el motor no generó texto")
+                        val json = JSONObject(bruto)
+                        if (json.has("error")) {
+                            respuesta.put("error", json.getString("error"))
+                            logDiag("chat: error del motor: ${json.getString("error")}")
                         } else {
-                            JSONObject().put("content", texto)
+                            val texto = json.optString("texto", "")
+                            val tokens = json.optInt("tokens", 0)
+                            val ms = json.optLong("ms", 0)
+                            if (tokens > 0 && ms > 0) {
+                                ultimoRendimiento.put("tokens", tokens)
+                                ultimoRendimiento.put("ms", ms)
+                                ultimoRendimiento.put("tps", String.format(Locale.US, "%.1f", tokens * 1000.0 / ms))
+                            }
+                            logDiag("chat: $tokens tokens en ${ms / 1000.0}s")
+                            respuesta.put("content", texto)
                         }
                     }
                 } catch (e: Exception) {
                     generando.set(false)
-                    JSONObject().put("error", e.message ?: "error del motor")
+                    respuesta.put("error", e.message ?: "error del motor")
+                    logDiag("chat: excepción: ${e.message}")
                 }
                 runOnUiThread {
                     webView.evaluateJavascript(
-                        "window.onChatResult('$id', ${mensaje.toString()})", null)
+                        "window.onChatResult('$id', ${respuesta.toString()})", null)
                 }
             }
         }
@@ -288,6 +378,7 @@ class MainActivity : Activity() {
     }
 
     override fun onDestroy() {
+        LlamaEngine.escuchaTokens = null
         tts?.liberar()
         stt?.liberar()
         super.onDestroy()
@@ -297,5 +388,6 @@ class MainActivity : Activity() {
         private const val REQ_IMPORT = 1001
         private const val REQ_MIC = 1002
         private const val HOST_ASSETS = "appassets.local"
+        const val VERSION_PUENTE = "3.0.0"
     }
 }
