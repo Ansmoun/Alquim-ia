@@ -32,7 +32,7 @@
 <div id="estado">Tira el dado. Con un 6 sacas ficha y repites turno.</div>
 <div id="tira"><div id="tablero"></div></div>
 <div id="zona">
-  <button id="dado">🎲</button>
+  <button id="dado" title="Tirar el dado">·</button>
   <span id="meta">Rojo: tú · Verde: Aria</span>
 </div>
 <script>
@@ -52,7 +52,7 @@ const TRACK = [
 ];
 const HOGAR = [
   [[1,7],[2,7],[3,7],[4,7],[5,7]],
-  [[7,1],[7,2],[7,3],[7,4],[7,5]],
+  [[13,7],[12,7],[11,7],[10,7],[9,7]],
 ];
 const INICIOS = [0, 26];
 const SEGUROS = new Set([0, 8, 13, 21, 26, 34, 39, 47]);
@@ -62,7 +62,6 @@ const BASES = [
 ];
 const NOMBRES = ['Tú', 'Aria'];
 const COLORES = ['#d04040', '#40a055'];
-const DADOS = ['⚀','⚁','⚂','⚃','⚄','⚅'];
 
 function avisar(clave, datos) {
   try { parent.postMessage({ juego:'ludo', clave, datos: datos || {} }, '*'); } catch (e) { }
@@ -118,7 +117,7 @@ function mover(f, d) {
   if (fichas.filter(x => x.jugador === f.jugador && x.pos === 56).length === 4) {
     terminado = true;
     fase = 'fin';
-    if (f.jugador === 0) { estado.textContent = '🎉 ¡Ganaste! Toca el dado para nueva partida.'; avisar('ganaste'); }
+    if (f.jugador === 0) { estado.textContent = '¡Ganaste! Toca el dado para nueva partida.'; avisar('ganaste'); }
     else { estado.textContent = 'Ganó Aria. Toca el dado para revancha.'; avisar('perdiste'); }
     avisarEstado();
   }
@@ -144,7 +143,7 @@ dadoBtn.onclick = () => {
 function nuevaPartida() {
   for (const f of fichas) f.pos = -1;
   turno = 0; dado = 0; terminado = false; fase = 'tirar';
-  dadoBtn.textContent = '🎲';
+  dadoBtn.textContent = '·';
   estado.textContent = 'Tira el dado. Con un 6 sacas ficha y repites turno.';
   avisar('inicio');
   avisarEstado();
@@ -152,7 +151,7 @@ function nuevaPartida() {
 }
 function tirar(j) {
   dado = 1 + Math.floor(Math.random() * 6);
-  dadoBtn.textContent = DADOS[dado - 1];
+  dadoBtn.textContent = String(dado);
   const ms = movibles(j, dado);
   if (!ms.length) {
     estado.textContent = NOMBRES[j] + (j ? ' saca ' : ' sacas ') + dado + ' — sin jugadas.';

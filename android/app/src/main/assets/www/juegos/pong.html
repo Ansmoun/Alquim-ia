@@ -45,8 +45,9 @@ function ajustar() {
 addEventListener('resize', ajustar);
 ajustar();
 
+/* paleta horizontal: PH = largo (eje x), PW = grosor (eje y) */
 const PH = 76, PW = 11, META = 5;
-let py = H - 60, ay = 60;
+let px = W/2, ax = W/2;
 let bx = W/2, by = H/2, vx = 0, vy = 0, enJuego = false;
 let pj = 0, aj = 0, fin = false;
 let velNivel = 1;
@@ -69,15 +70,17 @@ function iniciar() {
   saque(Math.random() < 0.5 ? 1 : -1);
 }
 
+function mitadPaleta(ancho) { return (PH * ancho) / 2; }
+
 cv.addEventListener('touchmove', (e) => {
   e.preventDefault();
   const t = e.touches[0];
   const r = cv.getBoundingClientRect();
-  py = Math.max(PH/2, Math.min(H-PH/2, (t.clientY - r.top) * H / r.height));
+  px = Math.max(mitadPaleta(paletaAncho), Math.min(W - mitadPaleta(paletaAncho), (t.clientX - r.left) * W / r.width));
 }, { passive:false });
 cv.addEventListener('mousemove', (e) => {
   const r = cv.getBoundingClientRect();
-  py = Math.max(PH/2, Math.min(H-PH/2, (e.clientY - r.top) * H / r.height));
+  px = Math.max(mitadPaleta(paletaAncho), Math.min(W - mitadPaleta(paletaAncho), (e.clientX - r.left) * W / r.width));
 });
 cv.addEventListener('pointerdown', () => { if (fin) { sub.textContent = 'Aria (arriba) · tú (abajo) — primera a 5'; iniciar(); } });
 
@@ -96,22 +99,22 @@ function paso() {
       trail.push({ x:bx, y:by, a:1 });
       if (trail.length > 9) trail.shift();
       if (by < 8 || by > H-8) { vy = -vy; by = Math.max(8, Math.min(H-8, by)); }
-      const pwIa = PW * paletaAnchoIa;
-      const phIa = PH * paletaAnchoIa;
-      if (by + 7 >= H - 28 && bx >= W/2 - pwIa/2 && bx <= W/2 + pwIa/2 && vy > 0) {
-        vy = -Math.abs(vy) * 1.045; vx += (bx - W/2) * 0.045;
-        by = H - 29;
+      const mitadIa = mitadPaleta(paletaAnchoIa);
+      const mitadJu = mitadPaleta(paletaAncho);
+      if (vy > 0 && by + 7 >= H - 16 - PW/2 && by - 7 <= H - 16 + PW/2 + 6 && Math.abs(bx - px) <= mitadJu + 7) {
+        vy = -Math.abs(vy) * 1.045; vx += (bx - px) * 0.045;
+        by = H - 16 - PW/2 - 7;
       }
-      if (by - 7 <= 28 && bx >= W/2 - pwIa/2 && bx <= W/2 + pwIa/2 && vy < 0) {
-        vy = Math.abs(vy) * 1.045; vx += (bx - W/2) * 0.045;
-        by = 29;
+      if (vy < 0 && by - 7 <= 16 + PW/2 && by + 7 >= 16 - PW/2 - 6 && Math.abs(bx - ax) <= mitadIa + 7) {
+        vy = Math.abs(vy) * 1.045; vx += (bx - ax) * 0.045;
+        by = 16 + PW/2 + 7;
       }
       if (by < -10) { pj++; punto('tu'); }
       if (by > H+10) { aj++; punto('ia'); }
       const objetivo = bx + (Math.random()-0.5)*36;
       const velIa = 2.6 + velNivel * 0.55;
-      if (ay < objetivo) ay = Math.min(H-28-phIa/2, ay + velIa);
-      else ay = Math.max(28+phIa/2, ay - velIa);
+      if (ax < objetivo) ax = Math.min(W - mitadIa, ax + velIa);
+      else ax = Math.max(mitadIa, ax - velIa);
       for (const k in timersPu) if (timersPu[k] && timersPu[k] < Date.now()) {
         if (k === 'W') { paletaAncho = 1; paletaAnchoIa = 1; }
         if (k === 'M') { paletaAncho = 1; paletaAnchoIa = 1; }
@@ -167,10 +170,10 @@ function dibujar() {
   }
   ctx.fillStyle = '#5a8bff';
   ctx.shadowColor = '#5a8bff'; ctx.shadowBlur = 12;
-  ctx.fillRect(W/2 - (PW * paletaAncho)/2, H - 28, PW * paletaAncho, PH * paletaAncho);
+  ctx.fillRect(px - mitadPaleta(paletaAncho), H - 16 - PW/2, PH * paletaAncho, PW);
   ctx.fillStyle = '#e05555';
   ctx.shadowColor = '#e05555';
-  ctx.fillRect(W/2 - (PW * paletaAnchoIa)/2, 28, PW * paletaAnchoIa, PH * paletaAnchoIa);
+  ctx.fillRect(ax - mitadPaleta(paletaAnchoIa), 16 - PW/2, PH * paletaAnchoIa, PW);
   ctx.shadowBlur = 0;
   ctx.fillStyle = '#e8e8f2';
   ctx.beginPath(); ctx.arc(bx, by, 6.5, 0, 7); ctx.fill();

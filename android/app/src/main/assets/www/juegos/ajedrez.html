@@ -11,10 +11,14 @@
   #barra button { background:#242438; color:#e8e8f2; border:none; border-radius:8px; padding:6px 10px; font-size:12px; margin-left:6px; }
   #estado { text-align:center; font-size:14px; color:#9a9ab0; min-height:20px; padding:2px; }
   #tira { flex:1; display:flex; align-items:center; justify-content:center; min-height:0; }
-  #tablero { display:grid; grid-template-columns:repeat(8,1fr); width:min(94vw,94vh,460px); aspect-ratio:1;
+  #tablero { display:grid; grid-template-columns:repeat(8,1fr); grid-template-rows:repeat(8,1fr);
     border-radius:8px; overflow:hidden; }
-  .casilla { display:flex; align-items:center; justify-content:center; font-size:min(8vw,44px); cursor:pointer; }
+  .casilla { display:flex; align-items:center; justify-content:center; font-size:1em;
+    line-height:1; cursor:pointer; padding:0; }
   .clara { background:#c8c8d8; } .oscura { background:#5a5a78; }
+  .pieza { font-size:1em; line-height:1; }
+  .pieza-blanca { color:#fafafa; text-shadow:0 0 1px #1a1a22, 0 1px 2px #000a, 0 -1px 1px #1a1a2288; }
+  .pieza-negra { color:#15151d; text-shadow:0 0 1px #e8e8f2, 0 1px 2px #fff6, 0 -1px 1px #e8e8f266; }
   .sel { outline:3px solid #7c6cff; outline-offset:-3px; }
   .movible { box-shadow: inset 0 0 0 3px #4cd97c88; }
   .ultimo { box-shadow: inset 0 0 0 3px #7c6cff66; }
@@ -30,8 +34,8 @@
       <option value="700" selected>Normal</option>
       <option value="1500">Difícil</option>
     </select>
-    <button id="nueva">↻ Nueva</button>
-    <button id="girar">⇅ Girar</button>
+    <button id="nueva">Nueva</button>
+    <button id="girar">Girar</button>
   </span>
 </div>
 <div id="estado">Toca una pieza y luego su destino.</div>
@@ -41,7 +45,9 @@
 /* lozza v9 (build release con pesos NNUE embebidos) corre en un Web Worker
    clásico same-origin (new Worker con URL, sin blob). La build v11 dev del
    repo llama a fs.readFileSync al inicializar y crashea en navegador/WebView. */
-const PIECES = { p:'♟', n:'♞', b:'♝', r:'♜', q:'♛', k:'♚', P:'♙', N:'♘', B:'♗', R:'♖', Q:'♕', K:'♔' };
+/* Glifos rellenos para ambos colores: la fuente del dispositivo puede no
+   tener las piezas "blancas" (U+2654-2659); el color lo pone el CSS. */
+const GLIFOS = { p:'♟', n:'♞', b:'♝', r:'♜', q:'♛', k:'♚' };
 const juego = new Chess();
 let sel = null, girado = false, pensando = false, ultimo = null;
 let lineaSalida = '';
@@ -89,9 +95,21 @@ function pensar() {
   motor.postMessage('go movetime ' + document.getElementById('nivel').value);
 }
 
+/* tablero con tamaño por JS (sin aspect-ratio: los WebView viejos no lo soportan) */
+let lado = 300;
+function ajustar() {
+  const tira = document.getElementById('tira');
+  lado = Math.max(200, Math.min(tira.clientWidth, tira.clientHeight) - 8);
+  tablero.style.width = lado + 'px';
+  tablero.style.height = lado + 'px';
+  tablero.style.fontSize = (lado / 11) + 'px';
+  render();
+}
+addEventListener('resize', ajustar);
+
 function render() {
   tablero.innerHTML = '';
-  const filas = [...'87654321'];
+  const filas = girado ? [...'12345678'] : [...'87654321'];
   const cols = girado ? [...'hgfedcba'] : [...'abcdefgh'];
   for (const f of filas) {
     for (const c of cols) {
@@ -99,7 +117,12 @@ function render() {
       const d = document.createElement('div');
       d.className = 'casilla ' + (((+f + c.charCodeAt(0)) % 2) ? 'clara' : 'oscura');
       const p = juego.get(sq);
-      d.textContent = p ? PIECES[p.color === 'w' ? p.type.toUpperCase() : p.type] : '';
+      if (p) {
+        const s = document.createElement('span');
+        s.className = 'pieza ' + (p.color === 'w' ? 'pieza-blanca' : 'pieza-negra');
+        s.textContent = GLIFOS[p.type];
+        d.appendChild(s);
+      }
       if (sel === sq) d.classList.add('sel');
       if (ultimo && (ultimo.from === sq || ultimo.to === sq)) d.classList.add('ultimo');
       if (sel && juego.moves({ square: sel, verbose: true }).some(m => m.to === sq)) d.classList.add('movible');
@@ -113,7 +136,7 @@ function render() {
       if (juego.turn() === 'w') { t = 'Jaque mate: ganó Aria.'; avisar('perdiste'); }
       else { t = '¡Jaque mate! Ganaste.'; avisar('ganaste'); }
     }
-    estado.textContent = t + ' Toca ↻ Nueva.';
+    estado.textContent = t + ' Toca «Nueva».';
     avisarEstado(t);
   } else if (juego.in_check()) estado.textContent = '¡Jaque!';
 }
@@ -149,7 +172,7 @@ document.getElementById('nueva').onclick = () => {
 document.getElementById('girar').onclick = () => { girado = !girado; render(); };
 
 avisar('inicio');
-render();
+ajustar();
 </script>
 </body>
 </html>

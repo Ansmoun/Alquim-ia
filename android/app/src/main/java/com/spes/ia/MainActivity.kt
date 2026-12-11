@@ -3,6 +3,7 @@ package com.spes.ia
 import android.annotation.SuppressLint
 import android.app.Activity
 import android.content.Intent
+import android.graphics.BitmapFactory
 import android.os.Bundle
 import android.webkit.JavascriptInterface
 import android.webkit.WebChromeClient
@@ -44,6 +45,7 @@ class MainActivity : Activity() {
     @Volatile
     private var idCargado: String? = null
     private var importTargetName: String? = null
+    private var importEsImagen = false
 
     private val diagnostico = ArrayDeque<String>()
     private val ultimoRendimiento = JSONObject()
@@ -116,6 +118,7 @@ class MainActivity : Activity() {
                 params: FileChooserParams
             ): Boolean {
                 importTargetName = null
+                importEsImagen = params.acceptTypes?.any { it.contains("image") } == true
                 try {
                     val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
                         addCategory(Intent.CATEGORY_OPENABLE)
@@ -148,6 +151,16 @@ class MainActivity : Activity() {
             runOnUiThread { webView.evaluateJavascript("window.onModelImported(false)", null) }
             return
         }
+        if (importEsImagen) {
+            callback?.onReceiveValue(null)
+            val ok = guardarFondoDesdeUri(uri)
+            runOnUiThread {
+                logDiag(if (ok) "fondo guardado" else "error guardando fondo")
+                Toast.makeText(this, if (ok) "Fondo guardado" else "Error al importar", Toast.LENGTH_SHORT).show()
+                webView.evaluateJavascript("window.onFondoImportado && window.onFondoImportado(${if (ok) "'/$FONDO_USUARIO'" else "''"})", null)
+            }
+            return
+        }
         val nombre = importTargetName ?: queryName(uri) ?: "modelo.gguf"
         val ok = try {
             registry.importar(nombre) { out -> contentResolver.openInputStream(uri)!!.copyTo(out) }
@@ -165,6 +178,25 @@ class MainActivity : Activity() {
             val idx = c.getColumnIndex(android.provider.OpenableColumns.DISPLAY_NAME)
             if (idx >= 0 && c.moveToFirst()) c.getString(idx) else null
         }
+
+    /** Decodifica la imagen elegida, la reescala y la guarda como fondo del avatar. */
+    private fun guardarFondoDesdeUri(uri: android.net.Uri): Boolean = try {
+        val opciones = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, opciones) } ?: return false
+        var muestra = 1
+        while (maxOf(opciones.outWidth, opciones.outHeight) / (muestra * 2) >= 1440) muestra *= 2
+        val bmp = contentResolver.openInputStream(uri)?.use {
+            BitmapFactory.decodeStream(it, null, android.graphics.BitmapFactory.Options().apply { inSampleSize = muestra })
+        } ?: return false
+        FileOutputStream(File(filesDir, FONDO_USUARIO)).use { out ->
+            bmp.compress(android.graphics.Bitmap.CompressFormat.JPEG, 85, out)
+        }
+        bmp.recycle()
+        true
+    } catch (e: Exception) {
+        logDiag("ERROR fondo: ${e.message}")
+        false
+    }
 
     private fun archivosConfig(): File = File(filesDir, "config.json")
 

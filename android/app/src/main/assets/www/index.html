@@ -26,7 +26,12 @@
     transition:opacity .26s ease, transform .26s cubic-bezier(.2,.8,.3,1); }
   .vista.on { opacity:1; transform:none; pointer-events:auto; }
   .vista.atras { transform:translateX(-26px) scale(.985); }
-  #vista-chat { background:transparent; }
+  #vista-chat { background:transparent; touch-action:none; }
+  #vista-chat .zona-msgs { justify-content:flex-end; pointer-events:none; touch-action:none; }
+  #vista-chat .zona-msgs:not(.compacto) { pointer-events:auto; touch-action:pan-y; }
+  #vista-chat .zona-msgs .msg { pointer-events:auto; touch-action:auto; }
+  #vista-chat .metricas { pointer-events:none; }
+  #vista-chat .escribiendo { pointer-events:none; }
   #vista-juegos, #vista-ajustes { background:linear-gradient(180deg,#0d0d18f2 0%,#0b0b14f8 100%); }
   #vista-juego { background:#0b0b14; z-index:30; transform:translateY(100%); }
   #vista-juego.on { transform:none; }
@@ -41,9 +46,13 @@
   .pill.ok .dot { background:var(--ok); box-shadow:0 0 8px var(--ok); }
   .pill.err .dot { background:var(--danger); }
   .btn-icono { background:var(--panel); border:1px solid #ffffff14; color:var(--text);
-    width:38px; height:38px; border-radius:50%; font-size:16px; flex-shrink:0;
+    width:38px; height:38px; border-radius:50%; flex-shrink:0;
     display:flex; align-items:center; justify-content:center; transition:transform .12s; }
   .btn-icono:active { transform:scale(.9); }
+  .ico-svg { width:20px; height:20px; stroke:currentColor; fill:none; stroke-width:2;
+    stroke-linecap:round; stroke-linejoin:round; vertical-align:middle; }
+  .ico-svg.peq { width:16px; height:16px; }
+  .ico-fill { fill:currentColor; stroke:none; }
   .espacio { flex:1; }
 
   #hint { position:fixed; top:50%; left:50%; transform:translate(-50%,-50%); color:var(--muted);
@@ -52,10 +61,15 @@
     border:3px solid #ffffff22; border-top-color:var(--accent); animation:girar .8s linear infinite; }
   @keyframes girar { to { transform:rotate(360deg); } }
 
-  .zona-msgs { flex:1; overflow-y:auto; padding:8px 14px; display:flex; flex-direction:column; gap:9px; }
+  .zona-msgs { flex:1; overflow-y:auto; padding:8px 14px; display:flex; flex-direction:column; gap:9px;
+    scrollbar-width:none; overscroll-behavior:contain; }
+  .zona-msgs::-webkit-scrollbar, .contenido::-webkit-scrollbar, #diag::-webkit-scrollbar { display:none; }
+  .contenido { scrollbar-width:none; }
+  #diag { scrollbar-width:none; }
   .msg { max-width:86%; padding:10px 14px; border-radius:18px; font-size:14.5px; line-height:1.5;
     white-space:pre-wrap; word-break:break-word; animation:aparecer .22s cubic-bezier(.2,.9,.3,1.2);
-    background:var(--panel); border:1px solid #ffffff12; }
+    background:rgba(22,22,34,.78); border:1px solid #ffffff12; backdrop-filter:blur(10px);
+    -webkit-backdrop-filter:blur(10px); }
   @keyframes aparecer { from { opacity:0; transform:translateY(10px) scale(.97); } to { opacity:1; transform:none; } }
   .msg.user { align-self:flex-end; background:linear-gradient(135deg,var(--accent),var(--accent-2));
     color:#fff; border:none; border-bottom-right-radius:6px; box-shadow:0 4px 18px #5a8bff44; }
@@ -80,8 +94,8 @@
 
   .fila-input { display:flex; gap:8px; padding:8px 12px calc(10px + env(safe-area-inset-bottom));
     align-items:flex-end; }
-  .fila-input input { flex:1; background:var(--panel); border:1px solid #ffffff18; color:var(--text);
-    padding:13px 16px; border-radius:24px; font-size:15px; outline:none; transition:border-color .2s; }
+  .fila-input input { flex:1; min-width:0; background:var(--panel); border:1px solid #ffffff18; color:var(--text);
+    padding:13px 16px; border-radius:24px; font-size:16px; outline:none; transition:border-color .2s; }
   .fila-input input:focus { border-color:var(--accent); }
   .btn { border:none; border-radius:50%; width:48px; height:48px; font-size:18px; flex-shrink:0;
     background:linear-gradient(135deg,var(--accent),var(--accent-2)); color:#fff;
@@ -94,8 +108,8 @@
   #nav { position:fixed; left:0; right:0; bottom:0; z-index:25; height:var(--nav-h);
     display:flex; background:rgba(15,15,24,.96); border-top:1px solid #ffffff10; padding-bottom:env(safe-area-inset-bottom); }
   #nav button { flex:1; border:none; background:transparent; color:var(--muted); font-size:10.5px;
-    display:flex; flex-direction:column; align-items:center; gap:2px; padding-top:7px; transition:color .2s; }
-  #nav button .ico { font-size:20px; line-height:1; transition:transform .2s; }
+    display:flex; flex-direction:column; align-items:center; gap:3px; padding-top:8px; transition:color .2s; }
+  #nav button .ico { line-height:0; transition:transform .2s; }
   #nav button.on { color:var(--text); }
   #nav button.on .ico { transform:translateY(-2px) scale(1.12); }
 
@@ -107,7 +121,8 @@
   .tarjeta-juego { background:var(--card); border:1px solid #ffffff10; border-radius:20px;
     padding:20px 14px 16px; text-align:left; color:var(--text); transition:transform .15s; position:relative; overflow:hidden; }
   .tarjeta-juego:active { transform:scale(.96); }
-  .tarjeta-juego .emo { font-size:34px; }
+  .tarjeta-juego .emo { line-height:0; color:var(--accent); }
+  .tarjeta-juego .emo .ico-svg { width:34px; height:34px; stroke-width:1.7; }
   .tarjeta-juego .nombre { font-weight:700; font-size:15px; margin-top:10px; }
   .tarjeta-juego .desc { font-size:11.5px; color:var(--muted); margin-top:3px; line-height:1.4; }
   .tarjeta-juego::after { content:''; position:absolute; top:-30px; right:-30px; width:90px; height:90px;
@@ -154,7 +169,7 @@
   #juego-chat .zona-msgs { flex:1; min-height:0; padding:6px 12px; }
   #juego-chat .fila-input { padding:6px 10px 8px; }
   #juego-chat .btn { width:40px; height:40px; font-size:15px; }
-  #juego-chat .fila-input input { padding:10px 14px; font-size:14px; }
+  #juego-chat .fila-input input { padding:10px 14px; font-size:16px; }
   #juego-ia-pill { font-size:11px; color:var(--accent); }
 
   #toast { position:fixed; left:50%; bottom:calc(var(--nav-h) + 18px); transform:translateX(-50%) translateY(20px);
@@ -203,12 +218,19 @@
     <div class="espacio"></div>
     <div class="pill" id="status"><span class="dot"></span><span id="status-text">iniciando…</span></div>
   </div>
-  <div class="zona-msgs" id="messages"></div>
+  <div class="zona-msgs compacto" id="messages"></div>
   <div class="escribiendo" id="escribiendo"><i></i><i></i><i></i><span class="estado" id="estado-escribiendo"></span></div>
   <div class="fila-input">
-    <button class="btn off" id="mic">🎙</button>
+    <button class="btn sec off" id="hist-toggle" title="Historial">
+      <svg viewBox="0 0 24 24" class="ico-svg"><path d="M3 12a9 9 0 1 0 3-6.7"/><path d="M3 4v5h5"/><path d="M12 7v5l3 3"/></svg>
+    </button>
+    <button class="btn off" id="mic" title="Hablar">
+      <svg viewBox="0 0 24 24" class="ico-svg"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0"/><path d="M12 18v3"/></svg>
+    </button>
     <input id="input" placeholder="Escribe algo…" autocomplete="off">
-    <button class="btn" id="send">➤</button>
+    <button class="btn" id="send" title="Enviar">
+      <svg viewBox="0 0 24 24" class="ico-svg"><path d="M4 12h15"/><path d="M13 6l6 6-6 6"/></svg>
+    </button>
   </div>
 </div>
 
@@ -223,19 +245,23 @@
   <div class="contenido">
     <div class="grid-juegos">
       <button class="tarjeta-juego" data-juego="pong">
-        <div class="emo">🏓</div><div class="nombre">Pong</div>
+        <div class="emo"><svg viewBox="0 0 24 24" class="ico-svg"><rect x="3" y="4" width="2.6" height="8" rx="1.3" class="ico-fill" fill="currentColor"/><rect x="18.4" y="12" width="2.6" height="8" rx="1.3" class="ico-fill" fill="currentColor"/><circle cx="12" cy="12" r="2.4" class="ico-fill" fill="currentColor"/></svg></div>
+        <div class="nombre">Pong</div>
         <div class="desc">Vertical, con power-ups. Aria defiende su arco.</div>
       </button>
       <button class="tarjeta-juego" data-juego="ajedrez">
-        <div class="emo">♟️</div><div class="nombre">Ajedrez</div>
+        <div class="emo"><svg viewBox="0 0 24 24" class="ico-svg"><path d="M8 20h8M9 17h6"/><path d="M12 4c-2 0-3.2 1.5-3.2 3 0 1.2.7 2 1.2 2.6-.9 1-2 2.4-2 4.4h8c0-2-1.1-3.4-2-4.4.5-.6 1.2-1.4 1.2-2.6 0-1.5-1.2-3-3.2-3z" class="ico-fill" fill="currentColor"/></svg></div>
+        <div class="nombre">Ajedrez</div>
         <div class="desc">Motor lozza. Ella comenta cada jugada.</div>
       </button>
       <button class="tarjeta-juego" data-juego="poker">
-        <div class="emo">🃏</div><div class="nombre">Poker</div>
+        <div class="emo"><svg viewBox="0 0 24 24" class="ico-svg"><rect x="4" y="5" width="9" height="14" rx="2" transform="rotate(-8 8.5 12)"/><rect x="11" y="5" width="9" height="14" rx="2" transform="rotate(8 15.5 12)"/></svg></div>
+        <div class="nombre">Poker</div>
         <div class="desc">5 cartas con apuestas. Te leerá la cara… o no.</div>
       </button>
       <button class="tarjeta-juego" data-juego="ludo">
-        <div class="emo">🎲</div><div class="nombre">Ludo</div>
+        <div class="emo"><svg viewBox="0 0 24 24" class="ico-svg"><rect x="4" y="4" width="16" height="16" rx="3"/><circle cx="9" cy="9" r="1.4" class="ico-fill" fill="currentColor"/><circle cx="15" cy="15" r="1.4" class="ico-fill" fill="currentColor"/><circle cx="15" cy="9" r="1.4" class="ico-fill" fill="currentColor"/><circle cx="9" cy="15" r="1.4" class="ico-fill" fill="currentColor"/></svg></div>
+        <div class="nombre">Ludo</div>
         <div class="desc">Tú contra ella. Que gane el mejor dado.</div>
       </button>
     </div>
@@ -245,22 +271,30 @@
 <!-- VISTA JUEGO EN CURSO -->
 <div class="vista" id="vista-juego">
   <div class="topbar">
-    <button class="btn-icono" id="juego-volver">←</button>
+    <button class="btn-icono" id="juego-volver" title="Volver">
+      <svg viewBox="0 0 24 24" class="ico-svg"><path d="M15 5l-7 7 7 7"/></svg>
+    </button>
     <div>
       <div class="titulo" id="juego-titulo">Juego</div>
       <div class="sub" id="juego-ia-pill">Aria está jugando contigo — escríbele abajo</div>
     </div>
     <div class="espacio"></div>
-    <button class="btn-icono" id="juego-chat-toggle">💬</button>
+    <button class="btn-icono" id="juego-chat-toggle" title="Chat del juego">
+      <svg viewBox="0 0 24 24" class="ico-svg"><path d="M21 12a8 8 0 0 1-8 8H4l2.2-2.6A8 8 0 1 1 21 12z"/></svg>
+    </button>
   </div>
   <iframe id="juego-frame"></iframe>
   <div id="juego-chat">
     <div class="zona-msgs" id="mensajes-juego"></div>
     <div class="escribiendo" id="escribiendo-juego"><i></i><i></i><i></i><span class="estado" id="estado-escribiendo-juego"></span></div>
     <div class="fila-input">
-      <button class="btn off" id="mic-juego">🎙</button>
+      <button class="btn off" id="mic-juego" title="Hablar">
+        <svg viewBox="0 0 24 24" class="ico-svg"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0"/><path d="M12 18v3"/></svg>
+      </button>
       <input id="input-juego" placeholder="Dile algo a Aria…" autocomplete="off">
-      <button class="btn" id="send-juego">➤</button>
+      <button class="btn" id="send-juego" title="Enviar">
+        <svg viewBox="0 0 24 24" class="ico-svg"><path d="M4 12h15"/><path d="M13 6l6 6-6 6"/></svg>
+      </button>
     </div>
   </div>
 </div>
@@ -285,10 +319,10 @@
     <div class="panel on" id="tab-modelos">
       <h3>Modelos</h3>
       <div id="lista-modelos"></div>
-      <label class="importa-label" for="importar">＋ Importar modelo (.gguf)</label>
+      <label class="importa-label" for="importar"><svg viewBox="0 0 24 24" class="ico-svg peq"><path d="M12 5v14M5 12h14"/></svg> Importar modelo (.gguf)</label>
       <input type="file" id="importar" accept=".gguf">
       <h3>Motor</h3>
-      <button class="mini" id="recargar-motor" style="align-self:flex-start">↻ Cargar modelo activo</button>
+      <button class="mini" id="recargar-motor" style="align-self:flex-start"><svg viewBox="0 0 24 24" class="ico-svg peq"><path d="M20 11a8 8 0 1 0-2.3 6.3"/><path d="M20 5v6h-6"/></svg> Cargar modelo activo</button>
       <div class="nota">Emociones → gestos automáticos activos.</div>
     </div>
 
@@ -307,7 +341,9 @@
     <div class="panel" id="tab-voz">
       <div style="display:flex;align-items:center;justify-content:space-between;font-size:13.5px;">
         <span>Respuestas habladas</span>
-        <button class="btn off" id="tts-btn" style="width:40px;height:40px;font-size:15px;">🔊</button>
+        <button class="btn off" id="tts-btn" style="width:40px;height:40px;" title="Respuestas habladas">
+          <svg viewBox="0 0 24 24" class="ico-svg peq"><path d="M4 9v6h4l5 4V5L8 9H4z" class="ico-fill" fill="currentColor"/><path d="M16.5 8.5a5 5 0 0 1 0 7"/><path d="M19 6a8.5 8.5 0 0 1 0 12"/></svg>
+        </button>
       </div>
       <h3>Voces</h3>
       <select id="voz-select" style="width:100%;"></select>
@@ -326,15 +362,15 @@
     <div class="panel" id="tab-fondo">
       <h3>Fondo del avatar</h3>
       <div id="fondos"></div>
-      <label class="importa-label" for="fondo-img">🖼 Cargar imagen propia…</label>
+      <label class="importa-label" for="fondo-img"><svg viewBox="0 0 24 24" class="ico-svg peq"><rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="9" cy="10" r="1.6"/><path d="M21 16l-5-5-6 6-2-2-5 5"/></svg> Cargar imagen propia…</label>
       <input type="file" id="fondo-img" accept="image/*">
-      <button class="mini off" id="fondo-borrar" style="align-self:flex-start">✕ Quitar imagen</button>
+      <button class="mini off" id="fondo-borrar" style="align-self:flex-start"><svg viewBox="0 0 24 24" class="ico-svg peq"><path d="M6 6l12 12M18 6L6 18"/></svg> Quitar imagen</button>
     </div>
 
     <div class="panel" id="tab-diag">
       <h3>Diagnóstico</h3>
       <div class="nota">Estado real del puente y del motor. Si algo falla, esto es lo que hay que copiar.</div>
-      <button class="mini" id="diag-refrescar" style="align-self:flex-start">↻ Refrescar</button>
+      <button class="mini" id="diag-refrescar" style="align-self:flex-start"><svg viewBox="0 0 24 24" class="ico-svg peq"><path d="M20 11a8 8 0 1 0-2.3 6.3"/><path d="M20 5v6h-6"/></svg> Refrescar</button>
       <div id="diag">…</div>
     </div>
 
@@ -342,9 +378,9 @@
 </div>
 
 <div id="nav">
-  <button data-vista="chat" class="on"><span class="ico">💬</span>Chat</button>
-  <button data-vista="juegos"><span class="ico">🎮</span>Jugar</button>
-  <button data-vista="ajustes"><span class="ico">⚙️</span>Ajustes</button>
+  <button data-vista="chat" class="on"><span class="ico"><svg viewBox="0 0 24 24" class="ico-svg"><path d="M21 12a8 8 0 0 1-8 8H4l2.2-2.6A8 8 0 1 1 21 12z"/></svg></span>Chat</button>
+  <button data-vista="juegos"><span class="ico"><svg viewBox="0 0 24 24" class="ico-svg"><rect x="2.5" y="7" width="19" height="10" rx="5"/><path d="M8 10.5v3M6.5 12h3"/><circle cx="16" cy="11" r="0.6" class="ico-fill" fill="currentColor"/><circle cx="18" cy="13" r="0.6" class="ico-fill" fill="currentColor"/></svg></span>Jugar</button>
+  <button data-vista="ajustes"><span class="ico"><svg viewBox="0 0 24 24" class="ico-svg"><path d="M4 7h10M18 7h2M4 17h2M10 17h10"/><circle cx="16" cy="7" r="2.2"/><circle cx="8" cy="17" r="2.2"/></svg></span>Ajustes</button>
 </div>
 
 <div id="hint"><div class="spinner"></div>Cargando avatar…</div>
@@ -410,8 +446,16 @@ $('canvas-wrap').appendChild(renderer.domElement);
 
 const scene = new THREE.Scene();
 const camera = new THREE.PerspectiveCamera(28, innerWidth/innerHeight, 0.1, 20);
-camera.position.set(0, 1.15, 1.55);
-camera.lookAt(0, 1.15, 0);
+const cam = { az: 0, el: 0.1, r: 1.55, ty: 1.15 };
+function actualizarCamara() {
+  const ce = Math.cos(cam.el);
+  camera.position.set(
+    cam.r * ce * Math.sin(cam.az),
+    cam.ty + cam.r * Math.sin(cam.el),
+    cam.r * ce * Math.cos(cam.az));
+  camera.lookAt(0, cam.ty, 0);
+}
+actualizarCamara();
 const sun = new THREE.DirectionalLight(0xffffff, 2.2);
 sun.position.set(0.6, 1.2, 0.8);
 scene.add(sun);
@@ -486,7 +530,7 @@ async function initAvatar() {
     const hint = $('hint'); if (hint) hint.remove();
     setTimeout(() => reproducirAnim('goodbye'), 400);
   } catch (e) {
-    $('hint').innerHTML = '⚠️ No se pudo cargar el avatar: ' + e.message;
+    $('hint').innerHTML = 'No se pudo cargar el avatar: ' + e.message;
     console.error(e);
   }
 }
@@ -542,10 +586,72 @@ renderer.setAnimationLoop(() => {
   if (mixer) mixer.update(dt);
   applyEmotions(dt);
   if (vrm) vrm.update(dt);
+  actualizarCamara();
   renderer.render(scene, camera);
 });
 
+/* órbita y zoom del modelo (arrastrar = girar, pellizco = acercar) */
+(function controlesOrbita() {
+  const zona = $('vista-chat');
+  const punteros = new Map();
+  let pinchDist = 0;
+  zona.addEventListener('pointerdown', (e) => {
+    if (e.target.closest('button, input, textarea, select, a, .msg, .metricas, .pill')) return;
+    punteros.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (punteros.size === 2) {
+      const [a, b] = [...punteros.values()];
+      pinchDist = Math.hypot(a.x - b.x, a.y - b.y);
+    }
+  });
+  zona.addEventListener('pointermove', (e) => {
+    if (!punteros.has(e.pointerId)) return;
+    const prev = punteros.get(e.pointerId);
+    if (punteros.size === 1) {
+      cam.az -= (e.clientX - prev.x) * 0.006;
+      cam.el = Math.max(-0.35, Math.min(0.9, cam.el + (e.clientY - prev.y) * 0.004));
+    }
+    punteros.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (punteros.size === 2) {
+      const [a, b] = [...punteros.values()];
+      const d = Math.hypot(a.x - b.x, a.y - b.y);
+      if (pinchDist > 0) cam.r = Math.max(0.8, Math.min(3.5, cam.r * pinchDist / d));
+      pinchDist = d;
+    }
+  });
+  const soltar = (e) => { punteros.delete(e.pointerId); pinchDist = 0; };
+  zona.addEventListener('pointerup', soltar);
+  zona.addEventListener('pointercancel', soltar);
+  zona.addEventListener('wheel', (e) => {
+    cam.r = Math.max(0.8, Math.min(3.5, cam.r + e.deltaY * 0.0012));
+  }, { passive: true });
+})();
+
+/* chat compacto: solo la última pregunta y su respuesta */
+function actualizarCompacto() {
+  const cont = $('messages');
+  if (!cont.classList.contains('compacto')) return;
+  const hijos = [...cont.children];
+  let marca = -1;
+  for (let i = hijos.length - 1; i >= 0; i--) {
+    if (hijos[i].classList.contains('msg') && hijos[i].classList.contains('user')) { marca = i; break; }
+  }
+  hijos.forEach((h, i) => { h.style.display = (marca >= 0 && i >= marca) ? '' : 'none'; });
+  cont.scrollTop = cont.scrollHeight;
+}
+$('hist-toggle').addEventListener('click', () => {
+  const cont = $('messages');
+  const compacto = !cont.classList.contains('compacto');
+  cont.classList.toggle('compacto', compacto);
+  $('hist-toggle').classList.toggle('off', compacto);
+  if (!compacto) {
+    [...cont.children].forEach((h) => { h.style.display = ''; });
+    cont.scrollTop = cont.scrollHeight;
+  } else actualizarCompacto();
+});
+
 /* utilidades UI */
+const ICO_SEND = '<svg viewBox="0 0 24 24" class="ico-svg"><path d="M4 12h15"/><path d="M13 6l6 6-6 6"/></svg>';
+const ICO_X = '<svg viewBox="0 0 24 24" class="ico-svg"><path d="M6 6l12 12M18 6L6 18"/></svg>';
 function escapeHtml(s) {
   return s.replace(/[&<>"']/g, (c) => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 }
@@ -633,7 +739,7 @@ function setStatus(text, modo) {
     if (p) { p.classList.toggle('ok', modo === 'ok'); p.classList.toggle('err', modo === 'err'); }
   }
 }
-const STATUS_TXT = { listo: ['motor listo', 'ok'], sin_modelo: ['sin modelo — importa uno en ⚙️', 'err'],
+const STATUS_TXT = { listo: ['motor listo', 'ok'], sin_modelo: ['sin modelo — importa uno en Ajustes', 'err'],
   modelo_pendiente: ['modelo cargando…', ''], cargando: ['cargando modelo…', ''],
   generando: ['escribiendo…', 'ok'], error: ['error de motor', 'err'] };
 
@@ -753,16 +859,17 @@ async function sendCtx(ctx) {
     return;
   }
   if (!tieneBridge) {
-    addMsgEn(ctx.messages, 'bot', '⚠️ La app no está conectada al motor nativo.', 'error');
+    addMsgEn(ctx.messages, 'bot', 'La app no está conectada al motor nativo.', 'error');
     return;
   }
   const text = ctx.input.value.trim();
   if (!text) return;
   ctx.input.value = '';
   addMsgEn(ctx.messages, 'user', escapeHtml(text));
+  if (ctx === ctxPrincipal) actualizarCompacto();
   ctx.historial.push({ role: 'user', content: text });
   busy = true; ctxActivo = ctx;
-  ctx.send.textContent = '✕';
+  ctx.send.innerHTML = ICO_X;
   ctx.send.classList.add('generando');
   ctx.escribiendo.classList.add('on');
   const div = addMsgEn(ctx.messages, 'bot', '');
@@ -773,7 +880,7 @@ async function sendCtx(ctx) {
   const finalizar = () => {
     busy = false; streaming = null;
     for (const c of [ctxPrincipal, ctxJuego]) {
-      c.send.textContent = '➤';
+      c.send.innerHTML = ICO_SEND;
       c.send.classList.remove('generando');
       c.escribiendo.classList.remove('on');
     }
@@ -781,13 +888,14 @@ async function sendCtx(ctx) {
       const el = $(eid);
       if (el) el.textContent = '';
     }
+    actualizarCompacto();
     refrescarEstado();
   };
   const resolver = (resp) => {
     ctx.escribiendo.classList.remove('on');
     if (resp.error) {
       div.classList.add('error');
-      div.textContent = '⚠️ ' + resp.error;
+      div.textContent = resp.error;
     } else {
       let content = resp.content || streaming?.acumulado || '';
       const emo = content.match(/\[emoci[oó]n:\s*([a-záéíóúñ]+)\s*\]/i);
@@ -802,8 +910,8 @@ async function sendCtx(ctx) {
         const m = document.createElement('div');
         m.className = 'metricas';
         const tps = resp.ms > 0 ? (resp.tokens * 1000 / resp.ms).toFixed(1) : '?';
-        const cache = resp.cache_n > 0 ? ' · ♻️ ' + resp.cache_n + ' tok reutilizados' : '';
-        m.textContent = '⚡ ' + tps + ' tok/s · ' + resp.tokens + ' tok · 1er token '
+        const cache = resp.cache_n > 0 ? ' · caché ' + resp.cache_n + ' tok' : '';
+        m.textContent = tps + ' tok/s · ' + resp.tokens + ' tok · 1er token '
           + (resp.primer_ms / 1000).toFixed(1) + 's' + cache
           + (resp.modelo ? ' · ' + resp.modelo : '');
         ctx.messages.appendChild(m);
@@ -1021,7 +1129,7 @@ function renderDiag() {
   let d;
   try { d = JSON.parse(Android.diagnostico()); } catch (e) { $('diag').textContent = 'diagnóstico ilegible'; return; }
   const m = d.ultimas_metricsas || {};
-  const tps = m.tps ? `⚡ última generación: ${m.tokens} tokens en ${(m.ms/1000).toFixed(1)}s (${m.tps} tok/s)` : '(aún no hay generaciones)';
+  const tps = m.tps ? `última generación: ${m.tokens} tokens en ${(m.ms/1000).toFixed(1)}s (${m.tps} tok/s)` : '(aún no hay generaciones)';
   $('diag').textContent =
     `puente: ${d.puente}\nestado: ${d.estado}\nmodelo: ${d.modelo || 'ninguno'}\ncontexto: ${d.contexto}\n\n${tps}\n\n${(d.logs || []).join('\n')}`;
 }
@@ -1121,6 +1229,13 @@ $('fondo-borrar').addEventListener('click', () => {
   if (tieneBridge) Android.quitarFondo();
   aplicarFondo(); renderFondos();
 });
+window.onFondoImportado = (url) => {
+  if (!url) { toast('No se pudo guardar el fondo'); return; }
+  localStorage.setItem('fondoUrl', url);
+  localStorage.setItem('fondo', 'custom');
+  aplicarFondo(); renderFondos();
+  toast('Fondo guardado');
+};
 aplicarFondo();
 renderFondos();
 
