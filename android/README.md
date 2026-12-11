@@ -73,4 +73,3 @@ M4: editor visual). Formato:
   nativas de llama.cpp por modelo.
 - Sin streaming de tokens (la respuesta llega completa al final).
 - Un modelo activo a la vez (regla de RAM); multi-rol llega con M3/M4.
-- CDN para three.js en el primer arranque (M4: assets locales).

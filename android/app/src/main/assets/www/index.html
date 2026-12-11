@@ -50,10 +50,19 @@
     font-size:14px; text-align:center; max-width:80vw; z-index:4; }
 </style>
 <script>
-window.addEventListener('error', function (e) {
-  var h = document.getElementById('hint');
-  if (h) h.textContent = 'Error JS: ' + (e.message || e.type) + (e.filename ? ' @ ' + e.filename.split('/').pop() + ':' + e.lineno : '');
-});
+(function () {
+  function mostrar(msg) {
+    var h = document.getElementById('hint');
+    if (h) h.textContent = msg;
+  }
+  window.addEventListener('error', function (e) {
+    if (e.message) mostrar('Error JS: ' + e.message + (e.filename ? ' @ ' + e.filename.split('/').pop() + ':' + e.lineno : ''));
+    else if (e.target && e.target.tagName) mostrar('No se pudo cargar: ' + (e.target.src || e.target.href || e.target.tagName));
+  }, true);
+  window.addEventListener('unhandledrejection', function (e) {
+    mostrar('Error: ' + (e.reason && e.reason.message ? e.reason.message : e.reason));
+  });
+})();
 </script>
 <script type="importmap">
 {

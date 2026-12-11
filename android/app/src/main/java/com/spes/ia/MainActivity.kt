@@ -7,6 +7,7 @@ import android.os.Bundle
 import android.webkit.JavascriptInterface
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
+import android.webkit.WebResourceResponse
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.Toast
@@ -40,6 +41,26 @@ class MainActivity : Activity() {
         webView.settings.allowFileAccess = true
         webView.webViewClient = object : WebViewClient() {
             override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean = false
+            override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? {
+                if (request.url.host != HOST_ASSETS) return null
+                val ruta = request.url.path?.trimStart('/') ?: return null
+                if (ruta.isEmpty() || ruta.contains("..")) return null
+                val mime = when (ruta.substringAfterLast('.', "")) {
+                    "html" -> "text/html"
+                    "js", "mjs" -> "text/javascript"
+                    "css" -> "text/css"
+                    "json" -> "application/json"
+                    "vrm" -> "model/gltf-binary"
+                    "png" -> "image/png"
+                    "jpg", "jpeg" -> "image/jpeg"
+                    "svg" -> "image/svg+xml"
+                    else -> "application/octet-stream"
+                }
+                return try {
+                    val stream = assets.open("www/$ruta")
+                    WebResourceResponse(mime, if (mime == "text/html") "utf-8" else null, stream)
+                } catch (e: Exception) { null }
+            }
         }
         webView.webChromeClient = object : WebChromeClient() {
             override fun onShowFileChooser(
@@ -62,7 +83,7 @@ class MainActivity : Activity() {
             }
         }
         webView.addJavascriptInterface(Bridge(), "Android")
-        webView.loadUrl("file:///android_asset/www/index.html")
+        webView.loadUrl("https://$HOST_ASSETS/index.html")
         setContentView(webView)
     }
 
@@ -197,5 +218,8 @@ class MainActivity : Activity() {
         fun escribirReglas(json: String): Boolean = rules.escribir(json)
     }
 
-    companion object { private const val REQ_IMPORT = 1001 }
+    companion object {
+        private const val REQ_IMPORT = 1001
+        private const val HOST_ASSETS = "appassets.local"
+    }
 }
