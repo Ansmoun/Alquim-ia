@@ -1,0 +1,186 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<title>Poker — 5 cartas</title>
+<style>
+  html,body { margin:0; height:100%; background:#0e0e16; color:#e8e8f2; overflow:hidden;
+    font-family:system-ui,sans-serif; user-select:none; }
+  h2 { text-align:center; font-size:15px; margin:8px 0 4px; }
+  .fila-cartas { display:flex; justify-content:center; gap:6px; min-height:96px; }
+  .carta { width:60px; height:88px; border-radius:8px; background:#fff; color:#111;
+    display:flex; flex-direction:column; align-items:center; justify-content:center;
+    font-size:26px; font-weight:700; cursor:pointer; position:relative; }
+  .carta small { font-size:14px; }
+  .carta.roja { color:#c22; }
+  .carta.sel { outline:3px solid #7c6cff; transform:translateY(-8px); }
+  .carta.ia { background:#1d1d2c; color:#e8e8f2; }
+  #estado { text-align:center; font-size:14px; color:#9a9ab0; min-height:40px; padding:4px 10px; }
+  #fichas { display:flex; justify-content:space-around; font-size:13px; margin:4px 0; }
+  #botones { display:flex; justify-content:center; gap:8px; padding:8px; flex-wrap:wrap; }
+  #botones button { background:var(--a,#7c6cff); color:#fff; border:none; border-radius:8px;
+    padding:10px 16px; font-size:14px; }
+  #botones button.sec { background:#2a2a3a; }
+  #botones button:disabled { opacity:.4; }
+</style>
+</head>
+<body>
+<h2>IA <span id="fichas-ia"></span></h2>
+<div class="fila-cartas" id="cartas-ia"></div>
+<div id="estado">Póker de 5 cartas (draw). Ante 10.</div>
+<div class="fila-cartas" id="cartas-tu"></div>
+<h2>Tú <span id="fichas-tu"></span></h2>
+<div id="botones">
+  <button id="b-repartir">🃏 Repartir</button>
+  <button id="b-cambiar" style="display:none">Cambiar seleccionadas</button>
+  <button id="b-pasar" style="display:none">Pasar</button>
+  <button id="b-subir" style="display:none">Subir 20</button>
+  <button id="b-igualar" style="display:none">Igualar</button>
+  <button id="b-abandonar" style="display:none" class="sec">Retirarse</button>
+</div>
+<script>
+const PALOS = ['♠','♥','♦','♣'], VALORES = ['2','3','4','5','6','7','8','9','10','J','Q','K','A'];
+let mazo = [], tu = [], ia = [], fichasTu = 100, fichasIa = 100, fase = 'reposo', apuesta = 0, seleccionadas = new Set();
+const $ = id => document.getElementById(id);
+
+function barajar() {
+  mazo = [];
+  for (const p of PALOS) for (let i = 0; i < 13; i++) mazo.push({ p, v: i });
+  for (let i = mazo.length - 1; i > 0; i--) { const j = Math.floor(Math.random()*(i+1)); [mazo[i],mazo[j]]=[mazo[j],mazo[i]]; }
+}
+function roja(c) { return c.p === '♥' || c.p === '♦'; }
+function texto(c) { return VALORES[c.v] + c.p; }
+
+function evaluar(mano) {
+  const vs = mano.map(c => c.v).sort((a,b) => a-b);
+  const ps = mano.map(c => c.p);
+  const flush = ps.every(p => p === ps[0]);
+  const unica = [...new Set(vs)];
+  const escalera = unica.length === 5 && (vs[4]-vs[0] === 4 || (vs.join() === '0,1,2,3,12'));
+  const cuenta = {};
+  for (const v of vs) cuenta[v] = (cuenta[v]||0)+1;
+  const grupos = Object.values(cuenta).sort((a,b) => b-a);
+  const alta = Math.max(...vs);
+  if (escalera && flush) return { n: 8, t: 'escalera de color' };
+  if (grupos[0] === 4) return { n: 7, t: 'póker' };
+  if (grupos[0] === 3 && grupos[1] === 2) return { n: 6, t: 'full house' };
+  if (flush) return { n: 5, t: 'color' };
+  if (escalera) return { n: 4, t: 'escalera' };
+  if (grupos[0] === 3) return { n: 3, t: 'trío' };
+  if (grupos[0] === 2 && grupos[1] === 2) return { n: 2, t: 'doble pareja' };
+  if (grupos[0] === 2) return { n: 1, t: 'pareja' };
+  return { n: 0, t: 'carta alta (' + VALORES[alta] + ')' };
+}
+function desempate(a, b) {
+  const ca = a.map(c=>c.v).sort((x,y)=>y-x), cb = b.map(c=>c.v).sort((x,y)=>y-x);
+  for (let i = 0; i < 5; i++) if (ca[i] !== cb[i]) return ca[i] > cb[i] ? 1 : -1;
+  return 0;
+}
+function mostrar(cont, mano, tapadas) {
+  cont.innerHTML = '';
+  for (let i = 0; i < mano.length; i++) {
+    const d = document.createElement('div');
+    if (tapadas) { d.className = 'carta ia'; d.textContent = '🂠'; }
+    else {
+      d.className = 'carta' + (roja(mano[i]) ? ' roja' : '') + (seleccionadas.has(i) ? ' sel' : '');
+      d.innerHTML = VALORES[mano[i].v] + '<small>' + mano[i].p + '</small>';
+      d.onclick = () => { if (fase !== 'cambiar') return;
+        if (seleccionadas.has(i)) seleccionadas.delete(i); else seleccionadas.add(i);
+        mostrar(cont, mano, false); };
+    }
+    cont.appendChild(d);
+  }
+}
+function botones(estado) {
+  for (const id of ['b-cambiar','b-pasar','b-subir','b-igualar','b-abandonar']) $(id).style.display = estado.has(id) ? '' : 'none';
+}
+
+function repartir() {
+  if (fichasTu < 10 || fichasIa < 10) { $('estado').textContent = 'Sin fichas. Recarga para nueva partida.'; return; }
+  barajar(); tu = mazo.splice(0,5); ia = mazo.splice(0,5);
+  fichasTu -= 10; fichasIa -= 10; apuesta = 0; seleccionadas.clear(); fase = 'cambiar';
+  $('fichas-tu').textContent = '(' + fichasTu + ')'; $('fichas-ia').textContent = '(' + fichasIa + ')';
+  $('estado').textContent = 'Toca las cartas que quieres cambiar y pulsa "Cambiar".';
+  $('b-repartir').style.display = 'none';
+  mostrar($('cartas-tu'), tu, false);
+  mostrar($('cartas-ia'), ia, true);
+  botones(new Set(['b-cambiar']));
+}
+
+function cambiar() {
+  if (!seleccionadas.size) { $('estado').textContent = 'Selecciona al menos una carta (o cambia 0 con "Pasar").'; return; }
+  const idx = [...seleccionadas].sort((a,b) => b-a);
+  for (const i of idx) tu[i] = mazo.pop();
+  seleccionadas.clear(); fase = 'apostar';
+  const cambiarIa = (() => {
+    const e = evaluar(ia);
+    if (e.n >= 2) return 0;
+    if (e.n === 1) return 2;
+    const altas = ia.filter(c => c.v >= 10).length;
+    return altas >= 2 ? 3 : 4;
+  })();
+  const idxIa = (() => {
+    const cuenta = {};
+    for (const c of ia) cuenta[c.v] = (cuenta[c.v]||0)+1;
+    return ia.map((c,i) => ({ c, i })).filter(x => cuenta[x.c.v] === 1 && x.c.v < 9).map(x => x.i).slice(0, cambiarIa);
+  })();
+  for (const i of idxIa) ia[i] = mazo.pop();
+  mostrar($('cartas-tu'), tu, false);
+  mostrar($('cartas-ia'), ia, true);
+  const ei = evaluar(ia);
+  if (ei.n >= 1 && Math.random() < 0.5) {
+    apuesta = 20; fichasIa -= 20;
+    $('estado').textContent = 'La IA sube 20. ¿Igualas o te retiras?';
+    botones(new Set(['b-igualar','b-abandonar']));
+  } else {
+    $('estado').textContent = 'La IA pasa. Puedes subir o pasar.';
+    botones(new Set(['b-pasar','b-subir']));
+  }
+  $('fichas-ia').textContent = '(' + fichasIa + ')';
+}
+
+function showdown(pasoIa) {
+  const et = evaluar(tu), ei = evaluar(ia);
+  let ganador, detalle;
+  if (et.n !== ei.n) ganador = et.n > ei.n ? 'tu' : 'ia';
+  else { const d = desempate(tu, ia); ganador = d > 0 ? 'tu' : (d < 0 ? 'ia' : 'empate'); }
+  if (ganador === 'tu') { const bote = 20 + apuesta; fichasTu += bote; detalle = '¡Ganaste ' + bote + ' fichas!'; }
+  else if (ganador === 'ia') { fichasIa += 20 + apuesta; detalle = 'La IA gana el bote.'; }
+  else { fichasTu += 10; fichasIa += 10 + apuesta; detalle = 'Empate.'; }
+  $('estado').textContent = 'Tu mano: ' + et.t + ' · IA: ' + ei.t + '. ' + detalle;
+  $('fichas-tu').textContent = '(' + fichasTu + ')'; $('fichas-ia').textContent = '(' + fichasIa + ')';
+  fase = 'reposo';
+  $('b-repartir').style.display = ''; botones(new Set());
+}
+function retirarse() {
+  fichasIa += 10 + apuesta;
+  $('estado').textContent = 'Te retiraste. La IA se lleva el bote.';
+  $('fichas-ia').textContent = '(' + fichasIa + ')';
+  fase = 'reposo';
+  $('b-repartir').style.display = ''; botones(new Set());
+  mostrar($('cartas-ia'), ia, true);
+}
+
+$('b-repartir').onclick = repartir;
+$('b-cambiar').onclick = cambiar;
+$('b-pasar').onclick = () => showdown(true);
+$('b-subir').onclick = () => {
+  if (fichasTu < 20) { $('estado').textContent = 'No tienes fichas para subir.'; return; }
+  fichasTu -= 20; apuesta += 20;
+  const ei = evaluar(ia);
+  if (ei.n >= 1 && Math.random() < 0.6) { fichasIa -= 20; apuesta += 20;
+    $('estado').textContent = 'La IA ve tu suba y resube. ¿Igualas?';
+    $('fichas-tu').textContent = '(' + fichasTu + ')'; $('fichas-ia').textContent = '(' + fichasIa + ')';
+    botones(new Set(['b-igualar','b-abandonar']));
+  } else { $('estado').textContent = 'La IA se retira a tu suba.'; fichasTu += 10 + apuesta;
+    $('fichas-tu').textContent = '(' + fichasTu + ')';
+    fase = 'reposo'; $('b-repartir').style.display = ''; botones(new Set()); }
+};
+$('b-igualar').onclick = () => showdown(false);
+$('b-abandonar').onclick = retirarse;
+$('fichas-tu').textContent = '(' + fichasTu + ')';
+$('fichas-ia').textContent = '(' + fichasIa + ')';
+</script>
+</body>
+</html>

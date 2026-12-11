@@ -23,8 +23,14 @@
     width:min(92vw,380px); overflow:hidden; }
   #settings.open { display:flex; }
   #tabs { display:flex; gap:4px; flex-wrap:wrap; }
-  #tabs button { flex:1; min-width:64px; border:none; border-radius:8px; padding:7px 4px; font-size:12px;
+  #tabs button { flex:1; min-width:58px; border:none; border-radius:8px; padding:7px 4px; font-size:12px;
     background:#2a2a3a; color:var(--muted); }
+  #juego-overlay { position:fixed; inset:0; z-index:20; background:var(--bg); display:none;
+    flex-direction:column; }
+  #juego-overlay.open { display:flex; }
+  #juego-barra { display:flex; justify-content:space-between; align-items:center; padding:8px 12px; }
+  #juego-barra button { background:#2a2a3a; color:var(--text); border:none; border-radius:8px; padding:8px 14px; font-size:13px; }
+  #juego-frame { flex:1; border:none; width:100%; }
   #tabs button.on { background:var(--accent); color:#fff; }
   .panel { display:none; flex-direction:column; gap:8px; overflow-y:auto; flex:1; min-height:0; padding-right:2px; }
   .panel.on { display:flex; }
@@ -103,6 +109,7 @@
     <button data-tab="voz">Voz</button>
     <button data-tab="anim">Animaciones</button>
     <button data-tab="fondo">Fondo</button>
+    <button data-tab="juegos">Juegos</button>
   </div>
 
   <div class="panel on" id="tab-modelos">
@@ -141,6 +148,22 @@
     <input type="file" id="fondo-img" accept="image/*" style="display:none">
     <button class="mini off" id="fondo-borrar" style="align-self:flex-start">✕ Quitar imagen</button>
   </div>
+
+  <div class="panel" id="tab-juegos">
+    <h3>Minijuegos</h3>
+    <button class="mini" data-juego="pong">🏓 Pong</button>
+    <button class="mini" data-juego="ajedrez">♟ Ajedrez</button>
+    <button class="mini" data-juego="poker">🂡 Poker</button>
+    <button class="mini" data-juego="ludo">🎲 Ludo</button>
+  </div>
+</div>
+
+<div id="juego-overlay">
+  <div id="juego-barra">
+    <span id="juego-titulo" style="font-size:14px"></span>
+    <button id="juego-cerrar">✕ Cerrar</button>
+  </div>
+  <iframe id="juego-frame"></iframe>
 </div>
 <div id="hint">Cargando avatar…</div>
 <div id="chat">
@@ -554,6 +577,23 @@ function renderFondos() {
     cont.appendChild(b);
   }
 }
+const JUEGOS = { pong:'🏓 Pong', ajedrez:'♟ Ajedrez', poker:'🂡 Poker', ludo:'🎲 Ludo' };
+function abrirJuego(id) {
+  if (!JUEGOS[id]) return;
+  $('juego-titulo').textContent = JUEGOS[id];
+  $('juego-frame').src = './juegos/' + id + '.html';
+  $('juego-overlay').classList.add('open');
+}
+function cerrarJuego() {
+  $('juego-overlay').classList.remove('open');
+  $('juego-frame').src = 'about:blank';
+}
+window.__juegos = { abrir: abrirJuego, cerrar: cerrarJuego, abierto: () => $('juego-overlay').classList.contains('open') };
+document.querySelectorAll('#tab-juegos [data-juego]').forEach((b) => {
+  b.addEventListener('click', () => abrirJuego(b.dataset.juego));
+});
+$('juego-cerrar').addEventListener('click', cerrarJuego);
+
 aplicarFondo();
 renderFondos();
 $('fondo-img').addEventListener('change', () => {

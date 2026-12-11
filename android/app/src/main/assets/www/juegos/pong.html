@@ -1,0 +1,75 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<title>Pong</title>
+<style>
+  html,body { margin:0; height:100%; background:#0e0e16; color:#e8e8f2; overflow:hidden;
+    font-family:system-ui,sans-serif; touch-action:none; }
+  #marcador { text-align:center; font-size:22px; padding:10px 0; letter-spacing:6px; }
+  canvas { display:block; margin:0 auto; background:#14141e; border-radius:8px; touch-action:none; }
+  #msg { text-align:center; font-size:14px; color:#9a9ab0; padding:8px; }
+</style>
+</head>
+<body>
+<div id="marcador">0 · 0</div>
+<canvas id="c" width="360" height="560"></canvas>
+<div id="msg">Arrastra para mover la paleta. Primero a 7.</div>
+<script>
+const cv = document.getElementById('c'), ctx = cv.getContext('2d');
+const W = cv.width, H = cv.height, PH = 80, PW = 10;
+let py = H/2, ay = H/2, px = 20, ax = W-30;
+let bx = W/2, by = H/2, vx = 3.2, vy = 2.2;
+let pj = 0, aj = 0, fin = false;
+const marcador = document.getElementById('marcador'), msg = document.getElementById('msg');
+
+function sacar(dir) { bx = W/2; by = H/2; vx = 3.2*dir; vy = (Math.random()*4-2)||1.5; }
+sacar(Math.random()<0.5?1:-1);
+
+cv.addEventListener('touchmove', (e) => {
+  e.preventDefault();
+  const t = e.touches[0];
+  const r = cv.getBoundingClientRect();
+  py = Math.max(PH/2, Math.min(H-PH/2, (t.clientY - r.top) * H / r.height));
+}, {passive:false});
+cv.addEventListener('mousemove', (e) => {
+  const r = cv.getBoundingClientRect();
+  py = Math.max(PH/2, Math.min(H-PH/2, (e.clientY - r.top) * H / r.height));
+});
+
+function paso() {
+  if (!fin) {
+    bx += vx; by += vy;
+    if (by < 6 || by > H-6) { vy = -vy; by = Math.max(6, Math.min(H-6, by)); }
+    if (bx - 6 < px + PW && by > py - PH/2 && by < py + PH/2 && vx < 0) {
+      vx = Math.min(9, -vx * 1.06); vy += (by - py) * 0.06;
+    }
+    if (bx + 6 > ax && by > ay - PH/2 && by < ay + PH/2 && vx > 0) {
+      vx = Math.max(-9, -vx * 1.06); vy += (by - ay) * 0.06;
+    }
+    if (bx < -10) { aj++; sacar(1); }
+    if (bx > W+10) { pj++; sacar(-1); }
+    const objetivo = by + (Math.random()-0.5)*30;
+    const vel = 3.4 + pj*0.25;
+    if (ay < objetivo) ay = Math.min(H-PH/2, ay + vel);
+    else ay = Math.max(PH/2, ay - vel);
+    if (pj >= 7 || aj >= 7) {
+      fin = true;
+      msg.textContent = pj >= 7 ? '¡Ganaste! Toca para revancha.' : 'Ganó la IA. Toca para revancha.';
+    }
+    marcador.textContent = pj + ' · ' + aj;
+  }
+  ctx.clearRect(0,0,W,H);
+  ctx.strokeStyle = '#2a2a3a'; ctx.setLineDash([6,8]);
+  ctx.beginPath(); ctx.moveTo(W/2,0); ctx.lineTo(W/2,H); ctx.stroke(); ctx.setLineDash([]);
+  ctx.fillStyle = '#7c6cff'; ctx.fillRect(px, py-PH/2, PW, PH);
+  ctx.fillStyle = '#e05555'; ctx.fillRect(ax, ay-PH/2, PW, PH);
+  ctx.fillStyle = '#e8e8f2'; ctx.beginPath(); ctx.arc(bx,by,6,0,7); ctx.fill();
+  requestAnimationFrame(paso);
+}
+paso();
+cv.addEventListener('pointerdown', () => { if (fin) { pj = 0; aj = 0; fin = false; msg.textContent = 'Arrastra para mover la paleta. Primero a 7.'; sacar(Math.random()<0.5?1:-1); } });
+</script>
+</body>
+</html>

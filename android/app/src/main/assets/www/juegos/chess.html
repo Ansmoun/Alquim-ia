@@ -1,0 +1,147 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<title>Ajedrez</title>
+<style>
+  html,body { margin:0; height:100%; background:#0e0e16; color:#e8e8f2; overflow:hidden;
+    font-family:system-ui,sans-serif; user-select:none; }
+  #barra { display:flex; align-items:center; justify-content:space-between; padding:8px 12px; font-size:13px; }
+  #barra button { background:#2a2a3a; color:#e8e8f2; border:none; border-radius:8px; padding:6px 10px; font-size:12px; margin-left:6px; }
+  #estado { text-align:center; font-size:14px; color:#9a9ab0; min-height:20px; padding:2px; }
+  #tablero { display:grid; grid-template-columns:repeat(8,1fr); width:min(96vw,440px); aspect-ratio:1;
+    margin:4px auto; border-radius:8px; overflow:hidden; }
+  .casilla { display:flex; align-items:center; justify-content:center; font-size:min(9vw,42px); cursor:pointer; }
+  .clara { background:#c8c8d8; } .oscura { background:#5a5a78; }
+  .sel { outline:3px solid #7c6cff; outline-offset:-3px; }
+  .movible { box-shadow: inset 0 0 0 3px #4cd97c88; }
+  .ultimo { box-shadow: inset 0 0 0 3px #7c6cff66; }
+  #nivel { background:#1a1a2a; color:#e8e8f0; border:none; border-radius:6px; padding:4px; font-size:12px; }
+</style>
+</head>
+<body>
+<div id="barra">
+  <span>Tú: blancas</span>
+  <span>
+    <select id="nivel">
+      <option value="200">Fácil</option>
+      <option value="700" selected>Normal</option>
+      <option value="1800">Difícil</option>
+    </select>
+    <button id="nueva">↻ Nueva</button>
+    <button id="girar">⇅ Girar</button>
+  </span>
+</div>
+<div id="estado">Toca una pieza y luego su destino.</div>
+<div id="tablero"></div>
+<div id="pie" style="text-align:center;font-size:12px;color:#9a9ab0;padding:4px">
+  Motor: lozza (MIT). También puedes cargar tu motor UCI en JS:
+  <label style="color:#7c6cff;cursor:pointer"><input type="file" id="motor-archivo" accept=".js" style="display:none">cargar motor…</label>
+</div>
+<script src="./chess.js"></script>
+<script>
+const PIECES = { p:'♟', n:'♞', b:'♝', r:'♜', q:'♛', k:'♚', P:'♙', N:'♘', B:'♗', R:'♖', Q:'♕', K:'♔' };
+const juego = new Chess();
+let sel = null, girado = false, pensando = false, ultimo = null;
+const tablero = document.getElementById('tablero');
+const estado = document.getElementById('estado');
+
+let workerCode = localStorage.getItem('motorAjedrez');
+let worker = null;
+function crearWorker() {
+  if (worker) worker.terminate();
+  const code = workerCode || "'motor no cargado';";
+  try {
+    worker = new Worker(URL.createObjectURL(new Blob([code], {type:'application/javascript'})));
+    worker.onmessage = (e) => {
+      const s = String(e.data);
+      const m = s.match(/bestmove\s+(\S+)/);
+      if (m) {
+        pensando = false;
+        if (m[1] && m[1] !== '(none)') {
+          const mv = juego.move({ from: m[1].slice(0,2), to: m[1].slice(2,4), promotion: m[1][4] || 'q' });
+          if (mv) { ultimo = { from: mv.from, to: mv.to }; }
+        }
+        render();
+      }
+    };
+    worker.onerror = () => { estado.textContent = 'Error del motor de ajedrez'; pensando = false; };
+    worker.postMessage('uci');
+    worker.postMessage('isready');
+    worker.postMessage('ucinewgame');
+  } catch (e) { estado.textContent = 'No se pudo crear el motor'; worker = null; }
+}
+crearWorker();
+
+document.getElementById('motor-archivo').addEventListener('change', (e) => {
+  const f = e.target.files[0];
+  if (!f) return;
+  const r = new FileReader();
+  r.onload = () => {
+    try {
+      localStorage.setItem('motorAjedrez', r.result);
+      workerCode = r.result;
+      crearWorker();
+      estado.textContent = 'Motor propio cargado: ' + f.name;
+    } catch (err) { estado.textContent = 'Motor demasiado grande para guardar'; }
+  };
+  r.readAsText(f);
+});
+
+function pensar() {
+  if (!worker || pensando) return;
+  pensando = true;
+  estado.textContent = 'La IA está pensando…';
+  worker.postMessage('position fen ' + juego.fen());
+  worker.postMessage('go movetime ' + document.getElementById('nivel').value);
+}
+
+function render() {
+  tablero.innerHTML = '';
+  const filas = girado ? [...'87654321'] : [...'87654321'].reverse();
+  const cols = girado ? [...'hgfedcba'] : [...'abcdefgh'];
+  for (const f of filas) {
+    for (const c of cols) {
+      const sq = c + f;
+      const d = document.createElement('div');
+      d.className = 'casilla ' + (((+f + c.charCodeAt(0)) % 2) ? 'clara' : 'oscura');
+      const p = juego.get(sq);
+      d.textContent = p ? PIECES[p.color === 'w' ? p.type.toUpperCase() : p.type] : '';
+      if (sel === sq) d.classList.add('sel');
+      if (ultimo && (ultimo.from === sq || ultimo.to === sq)) d.classList.add('ultimo');
+      if (sel && juego.moves({ square: sel, verbose: true }).some(m => m.to === sq)) d.classList.add('movible');
+      d.onclick = () => toca(sq);
+      tablero.appendChild(d);
+    }
+  }
+  if (juego.game_over()) {
+    let t = 'Empate.';
+    if (juego.in_checkmate()) t = juego.turn() === 'w' ? 'Jaque mate: ganó la IA.' : '¡Jaque mate! Ganaste.';
+    estado.textContent = t + ' Toca ↻ Nueva.';
+  } else if (juego.in_check()) estado.textContent = '¡Jaque!';
+}
+
+function toca(sq) {
+  if (pensando || juego.game_over()) return;
+  if (juego.turn() !== 'w') return;
+  const p = juego.get(sq);
+  if (sel) {
+    const mv = juego.move({ from: sel, to: sq, promotion: 'q' });
+    if (mv) { ultimo = { from: mv.from, to: mv.to }; sel = null; render(); pensar(); return; }
+  }
+  sel = (p && p.color === 'w') ? sq : null;
+  render();
+}
+
+document.getElementById('nueva').onclick = () => {
+  juego.reset(); sel = null; ultimo = null; pensando = false;
+  if (worker) worker.postMessage('ucinewgame');
+  render();
+};
+document.getElementById('girar').onclick = () => { girado = !girado; render(); };
+
+render();
+</script>
+</body>
+</html>
