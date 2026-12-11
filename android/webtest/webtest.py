@@ -169,11 +169,11 @@ def main():
         chequear("pestaña Animaciones activa",
                  pagina.evaluate("document.getElementById('tab-anim').classList.contains('on')"))
         n_botones = pagina.locator("#anim-grid .mini").count()
-        chequear("grid de gestos renderiza (12)", n_botones == 12, f"hay {n_botones}")
+        chequear("grid de gestos renderiza (11)", n_botones == 11, f"hay {n_botones}")
         pagina.wait_for_function(
-            "window.__animaciones && window.__animaciones.lista().length >= 12", timeout=T)
+            "window.__animaciones && window.__animaciones.lista().length >= 11", timeout=T)
         n_clips = pagina.evaluate("window.__animaciones.lista().length")
-        chequear("clips .vrma precargados (>=12)", n_clips >= 12, f"hay {n_clips}")
+        chequear("clips .vrma precargados (>=11)", n_clips >= 11, f"hay {n_clips}")
         pagina.evaluate("window.__animaciones.reproducir('jump')")
         pagina.wait_for_timeout(600)
         chequear("gesto 'jump' se activa con crossfade",
@@ -339,6 +339,12 @@ def main():
                  f"{llamadas} llamadas")
         n_tokens = pagina.evaluate("window.__mockBridge.llamadas.tokens.length")
         chequear("tokens en streaming llegan (>=5)", n_tokens >= 5, f"hay {n_tokens}")
+        chequear("rol pasado al puente (chatRol)",
+                 (pagina.evaluate("window.__mockBridge.llamadas.rol || []") or ["?"])[-1] == "auto")
+        chequear("métricas tok/s visibles bajo la respuesta",
+                 pagina.evaluate(
+                     "(() => { const m = document.querySelectorAll('#messages .metricas');"
+                     "return m.length >= 1 && m[m.length-1].textContent.includes('tok/s'); })()"))
         pagina.wait_for_function(
             "window.__mockBridge.llamadas.ttsHablar.length >= 1", timeout=T)
         hablados = pagina.evaluate("window.__mockBridge.llamadas.ttsHablar")

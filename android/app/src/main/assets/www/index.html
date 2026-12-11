@@ -74,6 +74,8 @@
   .escribiendo i:nth-child(3) { animation-delay:.3s; }
   .escribiendo .estado { font-size:11px; color:var(--muted); margin-left:4px;
     white-space:nowrap; overflow:hidden; text-overflow:ellipsis; max-width:60vw; }
+  .metricas { font-size:10.5px; color:var(--muted); padding:0 4px; align-self:flex-start;
+    user-select:none; }
   @keyframes saltar { 0%,60%,100% { transform:none; opacity:.5; } 30% { transform:translateY(-5px); opacity:1; } }
 
   .fila-input { display:flex; gap:8px; padding:8px 12px calc(10px + env(safe-area-inset-bottom));
@@ -345,17 +347,19 @@ const EMOTION_MAP = { feliz:'happy', triste:'sad', enojado:'angry', enfadado:'an
   relajado:'relaxed', sorprendido:'surprised', neutral:'neutral',
   happy:'happy', sad:'sad', angry:'angry', relaxed:'relaxed', surprised:'surprised' };
 const EMOTION_GESTO = { happy:'clapping', sad:'sad', angry:'angry',
-  relaxed:'relax', surprised:'surprised' };
+  surprised:'surprised' };
 
 const ANIMS = [
-  { id:'idle',       file:'idle.vrma',       label:'Reposo',      base:true },
+  // El idle.vrma del pack solo anima 3 canales (rightUpperArm + lookAt + happy):
+  // el resto del cuerpo queda en T-pose. El reposo base es relax.vrma (52 canales)
+  // en bucle infinito, así nunca se vuelve a la pose bind.
+  { id:'idle',       file:'relax.vrma',      label:'Reposo',      base:true },
   { id:'angry',      file:'angry.vrma',      label:'Enojada' },
   { id:'blush',      file:'blush.vrma',      label:'Sonrojada' },
   { id:'clapping',   file:'clapping.vrma',   label:'Aplausos' },
   { id:'goodbye',    file:'goodbye.vrma',    label:'Saludo' },
   { id:'jump',       file:'jump.vrma',       label:'Salto' },
   { id:'lookaround', file:'lookaround.vrma', label:'Mirar' },
-  { id:'relax',      file:'relax.vrma',      label:'Relajada' },
   { id:'sad',        file:'sad.vrma',        label:'Triste' },
   { id:'sleepy',     file:'sleepy.vrma',     label:'Somnolienta' },
   { id:'surprised',  file:'surprised.vrma',  label:'Sorprendida' },
@@ -638,8 +642,8 @@ const ctxJuego = {
 };
 let ctxActivo = ctxPrincipal;
 
-function bridgeChat(id, messages, maxTokens, temperature) {
-  Android.chat(id, JSON.stringify(messages), maxTokens, temperature);
+function bridgeChat(id, messages, maxTokens, temperature, rol) {
+  Android.chatRol(id, JSON.stringify(messages), maxTokens, temperature, rol || 'auto');
 }
 window.onChatResult = (id, json) => {
   const r = pending[id];
@@ -718,6 +722,17 @@ async function sendCtx(ctx) {
       div.textContent = '';
       speak(content);
       typeTextEn(ctx.messages, div, content);
+      if (tieneBridge && resp.tokens > 0) {
+        const m = document.createElement('div');
+        m.className = 'metricas';
+        const tps = resp.ms > 0 ? (resp.tokens * 1000 / resp.ms).toFixed(1) : '?';
+        const cache = resp.cache_n > 0 ? ' · ♻️ ' + resp.cache_n + ' tok reutilizados' : '';
+        m.textContent = '⚡ ' + tps + ' tok/s · ' + resp.tokens + ' tok · 1er token '
+          + (resp.primer_ms / 1000).toFixed(1) + 's' + cache
+          + (resp.modelo ? ' · ' + resp.modelo : '');
+        ctx.messages.appendChild(m);
+        ctx.messages.scrollTop = ctx.messages.scrollHeight;
+      }
     }
     finalizar();
   };
@@ -732,7 +747,7 @@ async function sendCtx(ctx) {
   }
   const messages = [{ role: 'system', content: system },
                     ...ctx.historial.slice(-12)];
-  bridgeChat(idPromesa, messages, 256, 0.7);
+  bridgeChat(idPromesa, messages, 256, 0.7, ctx.esJuego ? 'coordinador' : 'auto');
 }
 
 $('send').addEventListener('click', () => sendCtx(ctxPrincipal));
@@ -763,7 +778,7 @@ function comentarJuego(promptUser) {
   };
   bridgeChat(idPromesa,
     [{ role: 'system', content: system },
-     { role: 'user', content: promptUser }], 80, 0.9);
+     { role: 'user', content: promptUser }], 80, 0.9, 'coordinador');
 }
 
 /* juegos: eventos desde los iframes */
@@ -873,7 +888,21 @@ function renderModelos() {
     div.className = 'model';
     div.innerHTML = `<div class="fila"><span class="nombre">${escapeHtml(m.nombre)}</span>
       ${m.activo ? '<span style="color:var(--ok);font-size:11px">ACTIVO</span>' : ''}</div>
-      <div class="roles">${escapeHtml((m.roles||[]).join(', '))} · ${escapeHtml(m.gguf || 'sin .gguf')}</div>`;
+      <div class="roles">${escapeHtml((m.roles||[]).filter(r => r !== 'chat').join(', ') || 'sin rol')} · ${escapeHtml(m.gguf || 'sin .gguf')}</div>`;
+    const filaRoles = document.createElement('div');
+    filaRoles.className = 'fila';
+    for (const rol of ['coordinador', 'cerebro']) {
+      const b = document.createElement('button');
+      const tiene = (m.roles || []).includes(rol);
+      b.className = 'mini' + (tiene ? ' del' : '');
+      b.textContent = (tiene ? '✓ ' : '') + rol;
+      b.onclick = () => {
+        if (tiene) Android.quitarRol(m.id, rol); else Android.asignarRol(m.id, rol);
+        renderModelos();
+      };
+      filaRoles.appendChild(b);
+    }
+    div.appendChild(filaRoles);
     const fila = document.createElement('div');
     fila.className = 'fila';
     if (!m.activo) {

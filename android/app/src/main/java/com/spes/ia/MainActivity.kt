@@ -41,6 +41,8 @@ class MainActivity : Activity() {
     private val generando = AtomicBoolean(false)
     @Volatile
     private var engineHandle: Long = 0L
+    @Volatile
+    private var idCargado: String? = null
     private var importTargetName: String? = null
 
     private val diagnostico = ArrayDeque<String>()
@@ -175,6 +177,33 @@ class MainActivity : Activity() {
             if (idx >= 0 && c.moveToFirst()) c.getString(idx) else null
         }
 
+    /** Carga un GGUF en el motor. Retorna null si ok, o el mensaje de error. */
+    private fun cargarModelo(modelo: File): String? {
+        if (!LlamaEngine.cargar()) {
+            logDiag("ERROR: librería nativa spes-llama no disponible")
+            return "librería nativa no disponible"
+        }
+        logDiag("cargando modelo ${modelo.name}…")
+        runOnUiThread { webView.evaluateJavascript("window.onEngineStatus('cargando')", null) }
+        val t0 = System.currentTimeMillis()
+        val h = try {
+            LlamaEngine.loadModel(modelo.absolutePath, registry.contextoDe(modelo), 4)
+        } catch (e: Throwable) {
+            logDiag("ERROR nativo loadModel: ${e.javaClass.simpleName}: ${e.message}")
+            0L
+        }
+        val dt = System.currentTimeMillis() - t0
+        return if (h != 0L) {
+            engineHandle = h
+            idCargado = registry.idDe(modelo)
+            logDiag("modelo listo en ${dt / 1000.0}s (${modelo.name})")
+            null
+        } else {
+            logDiag("ERROR: loadModel devolvió null (${modelo.name})")
+            "no se pudo cargar el modelo"
+        }
+    }
+
     fun cargarModeloActivo(onDone: (String) -> Unit) {
         executor.execute {
             val respuesta = try {
@@ -183,32 +212,8 @@ class MainActivity : Activity() {
                     modelo == null -> "sin_modelo"
                     engineHandle != 0L -> "listo"
                     else -> {
-                        if (!LlamaEngine.cargar()) {
-                            logDiag("ERROR: librería nativa spes-llama no disponible")
-                            "error"
-                        } else {
-                            logDiag("cargando modelo ${modelo.name}…")
-                            runOnUiThread {
-                                webView.evaluateJavascript("window.onEngineStatus('cargando')", null)
-                            }
-                            val t0 = System.currentTimeMillis()
-                            val h = try {
-                                LlamaEngine.loadModel(
-                                    modelo.absolutePath, registry.contextoActivo(), 4)
-                            } catch (e: Throwable) {
-                                logDiag("ERROR nativo loadModel: ${e.javaClass.simpleName}: ${e.message}")
-                                0L
-                            }
-                            val dt = System.currentTimeMillis() - t0
-                            if (h != 0L) {
-                                engineHandle = h
-                                logDiag("modelo listo en ${dt / 1000.0}s (${modelo.name})")
-                                "listo"
-                            } else {
-                                logDiag("ERROR: loadModel devolvió null (${modelo.name})")
-                                "error"
-                            }
-                        }
+                        val err = cargarModelo(modelo)
+                        if (err == null) "listo" else "error"
                     }
                 }
             } catch (e: Throwable) {
@@ -245,6 +250,7 @@ class MainActivity : Activity() {
                 out.put("estado", engineStatus())
                 val activo = registry.rutaModeloActivo()
                 out.put("modelo", activo?.name ?: JSONObject.NULL)
+                out.put("modelo_cargado", idCargado ?: JSONObject.NULL)
                 out.put("contexto", registry.contextoActivo())
                 out.put("ultimas_metricsas", ultimoRendimiento)
             } catch (_: Exception) { }
@@ -267,6 +273,7 @@ class MainActivity : Activity() {
                 executor.execute {
                     LlamaEngine.freeModel(engineHandle)
                     engineHandle = 0L
+                    idCargado = null
                     logDiag("modelo cambiado, descargando motor…")
                     cargarModeloActivo { estado ->
                         runOnUiThread { webView.evaluateJavascript("window.onEngineStatus('$estado')", null) }
@@ -280,6 +287,9 @@ class MainActivity : Activity() {
 
         @JavascriptInterface
         fun asignarRol(id: String, rol: String): Boolean = registry.guardarRol(id, rol)
+
+        @JavascriptInterface
+        fun quitarRol(id: String, rol: String): Boolean = registry.quitarRol(id, rol)
 
         @JavascriptInterface
         fun guardarFondo(dataUrl: String): String {
@@ -307,53 +317,98 @@ class MainActivity : Activity() {
 
         @JavascriptInterface
         fun chat(id: String, messagesJson: String, maxTokens: Int, temperature: Float) {
+            chatRol(id, messagesJson, maxTokens, temperature, "auto")
+        }
+
+        @JavascriptInterface
+        fun chatRol(id: String, messagesJson: String, maxTokens: Int, temperature: Float, rol: String) {
             executor.execute {
                 val respuesta = JSONObject()
                 try {
-                    val estado = engineStatus()
-                    if (estado != "listo") {
-                        respuesta.put("error", when (estado) {
-                            "sin_modelo" -> "No hay modelo cargado: importa un .gguf en ⚙ → Modelos"
-                            "modelo_pendiente" -> "El modelo aún se está cargando, espera unos segundos"
-                            else -> "El motor no está listo ($estado)"
-                        })
-                    } else {
-                        generando.set(true)
-                        val mensajes = JSONArray(messagesJson)
-                        val roles = ArrayList<String>(mensajes.length())
-                        val contenidos = ArrayList<String>(mensajes.length())
-                        for (i in 0 until mensajes.length()) {
-                            val m = mensajes.getJSONObject(i)
-                            roles.add(m.optString("role", "user"))
-                            contenidos.add(m.optString("content", ""))
-                        }
-                        logDiag("chat: enviando ${roles.size} mensajes al motor")
-                        try {
-                            val bruto = LlamaEngine.completion(
-                                engineHandle, id,
-                                roles.toTypedArray(), contenidos.toTypedArray(),
-                                maxTokens, temperature)
-                            val json = JSONObject(bruto)
-                            if (json.has("error")) {
-                                respuesta.put("error", json.getString("error"))
-                                logDiag("chat: error del motor: ${json.getString("error")}")
-                            } else {
-                                val texto = json.optString("texto", "")
-                                val tokens = json.optInt("tokens", 0)
-                                val ms = json.optLong("ms", 0)
-                                val primerMs = json.optLong("primer_ms", ms)
-                                if (tokens > 0 && ms > 0) {
-                                    ultimoRendimiento.put("tokens", tokens)
-                                    ultimoRendimiento.put("ms", ms)
-                                    ultimoRendimiento.put("tps", String.format(Locale.US, "%.1f", tokens * 1000.0 / ms))
-                                }
-                                logDiag("chat: $tokens tokens en ${ms / 1000.0}s " +
-                                    "(prompt ${json.optInt("prompt_n", -1)} tok, primer token: ${primerMs}ms, " +
-                                    "plantilla: ${json.optString("plantilla", "?")})")
-                                respuesta.put("content", texto)
+                    // Rol → modelo: coordinador (rápido, juegos/reacciones) o
+                    // cerebro (conversación compleja). Sin modelo con ese rol se
+                    // usa el activo. Solo un modelo importado = sin cambios.
+                    val textoUsuario = try {
+                        val arr = JSONArray(messagesJson)
+                        var t = ""
+                        for (i in arr.length() - 1 downTo 0) {
+                            if (arr.getJSONObject(i).optString("role") == "user") {
+                                t = arr.getJSONObject(i).optString("content"); break
                             }
-                        } finally {
-                            generando.set(false)
+                        }
+                        t
+                    } catch (e: Exception) { "" }
+                    val rolResuelto = when (rol) {
+                        "coordinador", "cerebro" -> rol
+                        else -> if (messagesJson.length > 900 || textoUsuario.length > 140) "cerebro" else "coordinador"
+                    }
+                    var modelo = registry.modeloConRol(rolResuelto) ?: registry.rutaModeloActivo()
+                    if (modelo == null) {
+                        respuesta.put("error", "No hay modelo cargado: importa un .gguf en ⚙ → Modelos")
+                    } else {
+                        val idPedido = registry.idDe(modelo)
+                        if (engineHandle == 0L || idCargado != idPedido) {
+                            if (engineHandle != 0L) {
+                                logDiag("cambio por rol '$rolResuelto': ${idCargado ?: "?"} → ${registry.nombreDe(idPedido)}")
+                                LlamaEngine.freeModel(engineHandle)
+                                engineHandle = 0L
+                                idCargado = null
+                            }
+                            val err = cargarModelo(modelo)
+                            if (err != null) respuesta.put("error", err)
+                        }
+                        if (!respuesta.has("error")) {
+                            generando.set(true)
+                            // Recorte de historial: system primero, últimos 14 mensajes.
+                            val mensajes = JSONArray(messagesJson)
+                            val recortado = JSONArray()
+                            val sistema = mensajes.length() > 0 &&
+                                mensajes.getJSONObject(0).optString("role") == "system"
+                            if (sistema) recortado.put(mensajes.getJSONObject(0))
+                            val desde = maxOf(if (sistema) 1 else 0, mensajes.length() - 14)
+                            for (i in desde until mensajes.length()) recortado.put(mensajes.getJSONObject(i))
+                            val roles = ArrayList<String>(recortado.length())
+                            val contenidos = ArrayList<String>(recortado.length())
+                            for (i in 0 until recortado.length()) {
+                                val m = recortado.getJSONObject(i)
+                                roles.add(m.optString("role", "user"))
+                                contenidos.add(m.optString("content", ""))
+                            }
+                            logDiag("chat: ${roles.size} mensajes al motor (rol $rolResuelto, modelo ${registry.nombreDe(idPedido)})")
+                            try {
+                                val bruto = LlamaEngine.completion(
+                                    engineHandle, id,
+                                    roles.toTypedArray(), contenidos.toTypedArray(),
+                                    maxTokens, temperature)
+                                val json = JSONObject(bruto)
+                                if (json.has("error")) {
+                                    respuesta.put("error", json.getString("error"))
+                                    logDiag("chat: error del motor: ${json.getString("error")}")
+                                } else {
+                                    val texto = json.optString("texto", "")
+                                    val tokens = json.optInt("tokens", 0)
+                                    val ms = json.optLong("ms", 0)
+                                    val primerMs = json.optLong("primer_ms", ms)
+                                    if (tokens > 0 && ms > 0) {
+                                        ultimoRendimiento.put("tokens", tokens)
+                                        ultimoRendimiento.put("ms", ms)
+                                        ultimoRendimiento.put("tps", String.format(Locale.US, "%.1f", tokens * 1000.0 / ms))
+                                    }
+                                    logDiag("chat: $tokens tokens en ${ms / 1000.0}s " +
+                                        "(prompt ${json.optInt("prompt_n", -1)} tok, cache ${json.optInt("cache_n", 0)}, " +
+                                        "primer token: ${primerMs}ms, plantilla: ${json.optString("plantilla", "?")})")
+                                    respuesta.put("content", texto)
+                                    respuesta.put("tokens", tokens)
+                                    respuesta.put("ms", ms)
+                                    respuesta.put("primer_ms", primerMs)
+                                    respuesta.put("prompt_n", json.optInt("prompt_n", 0))
+                                    respuesta.put("cache_n", json.optInt("cache_n", 0))
+                                    respuesta.put("plantilla", json.optString("plantilla", ""))
+                                    respuesta.put("modelo", registry.nombreDe(idPedido))
+                                }
+                            } finally {
+                                generando.set(false)
+                            }
                         }
                     }
                 } catch (e: Throwable) {
@@ -440,7 +495,7 @@ class MainActivity : Activity() {
         private const val REQ_IMPORT = 1001
         private const val REQ_MIC = 1002
         private const val HOST_ASSETS = "appassets.local"
-        const val VERSION_PUENTE = "4.2.0"
+        const val VERSION_PUENTE = "4.3.0"
         const val FONDO_USUARIO = "fondo-usuario.jpg"
     }
 }

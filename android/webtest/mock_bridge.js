@@ -36,6 +36,7 @@
         { id: 'qwen35', nombre: 'Qwen3.5-4B', activo: false, roles: ['cerebro'], gguf: 'sin .gguf' }
       ]);
     },
+    quitarRol(id, rol) { return true; },
     activarModelo(id) {
       llamadas.activar.push(id);
       setTimeout(() => { estado = 'listo'; responder("window.onEngineStatus && window.onEngineStatus('listo')"); }, 200);
@@ -58,6 +59,11 @@
           ', ' + JSON.stringify({ error: 'cancelado' }) + ')'), 60);
       }
     },
+    chatRol(id, messagesJson, maxTokens, temperature, rol) {
+      llamadas.rol = llamadas.rol || [];
+      llamadas.rol.push(rol || 'auto');
+      return window.Android.chat(id, messagesJson, maxTokens, temperature);
+    },
     chat(id, messagesJson, maxTokens, temperature) {
       historial.push(JSON.parse(messagesJson));
       reqId++;
@@ -79,7 +85,8 @@
         if (cancelado) return;
         const msg = JSON.stringify({
           content: '[emoción: happy] ¡Hola! Soy tu asistente local respondiendo desde el motor simulado.',
-          tokens: 18, ms: 1500
+          tokens: 18, ms: 1500, primer_ms: 380, prompt_n: 42, cache_n: 17,
+          plantilla: 'gguf', modelo: 'LFM2.5-1.2B-Instruct-Q4_K_M'
         });
         responder('window.onChatResult && window.onChatResult(' + JSON.stringify(id) + ', ' + msg + ')');
       }, 250 + piezas.length * 90);

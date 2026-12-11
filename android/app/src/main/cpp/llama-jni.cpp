@@ -16,6 +16,9 @@ namespace {
 struct Session {
     llama_model * model = nullptr;
     llama_context * ctx = nullptr;
+    // Tokens ya presentes en el KV cache (prefijo común del turno anterior),
+    // como los slots de llama-server: el multi-turno no reprocesa el historial.
+    std::vector<llama_token> cache;
     ~Session() {
         if (ctx) llama_free(ctx);
         if (model) llama_model_free(model);
@@ -196,8 +199,23 @@ Java_com_spes_ia_engine_LlamaEngine_completion(
         return env->NewStringUTF("{\"error\":\"prompt vacio\"}");
     const int prompt_n = (int) tokens.size();
 
-    llama_memory_clear(llama_get_memory(session->ctx), 0);
-    llama_batch batch = llama_batch_get_one(tokens.data(), prompt_n);
+    // Caché de prefijo (slots de llama-server): decodificar solo lo nuevo.
+    size_t prefijo = 0;
+    const size_t maxc = session->cache.size() < tokens.size()
+        ? session->cache.size() : tokens.size();
+    while (prefijo < maxc && session->cache[prefijo] == tokens[prefijo]) prefijo++;
+    if (prefijo >= tokens.size()) prefijo = tokens.size() - 1; // dejar 1 token para logits
+    if ((int) (tokens.size() - prefijo) + max_tokens + 16 > (int) llama_n_ctx(session->ctx)) {
+        session->cache.clear();
+        return env->NewStringUTF(
+            "{\"error\":\"el prompt + respuesta no cabe en el contexto; reduce el historial\"}");
+    }
+    llama_memory_seq_rm(llama_get_memory(session->ctx), 0, (llama_pos) prefijo, -1);
+    if (prefijo > 0) {
+        reportar_estado(env, jid, "reutilizando " + std::to_string(prefijo) + " tok del contexto");
+    }
+    llama_batch batch = llama_batch_get_one(
+        tokens.data() + prefijo, (int32_t) (tokens.size() - prefijo));
 
     llama_sampler * sampler = llama_sampler_chain_init(llama_sampler_chain_default_params());
     llama_sampler_chain_add(sampler, llama_sampler_init_temp(temperature));
@@ -209,18 +227,21 @@ Java_com_spes_ia_engine_LlamaEngine_completion(
 
     std::string salida;
     std::string pendiente;
+    std::vector<llama_token> tokens_generados;
     int generados = 0;
     long primer_ms = -1;
     std::string error;
     auto ultimo_aviso = std::chrono::steady_clock::now();
 
+    bool valido = true;
     for (int i = 0; i < max_tokens; i++) {
-        if (g_cancelar) { error = "cancelado"; break; }
+        if (g_cancelar) { error = "cancelado"; valido = false; break; }
         const auto ahora = std::chrono::steady_clock::now();
-        if (ahora - t0 > LIMITE) { error = "timeout del motor (180s)"; break; }
-        if (llama_decode(session->ctx, batch) != 0) { error = "decode"; break; }
+        if (ahora - t0 > LIMITE) { error = "timeout del motor (180s)"; valido = false; break; }
+        if (llama_decode(session->ctx, batch) != 0) { error = "decode"; valido = false; break; }
         llama_token tok = llama_sampler_sample(sampler, session->ctx, -1);
         if (llama_vocab_is_eog(vocab, tok)) break;
+        tokens_generados.push_back(tok);
         char pieza[256];
         const int n = llama_token_to_piece(
             vocab, tok, pieza, sizeof(pieza), 0, true);
@@ -233,13 +254,13 @@ Java_com_spes_ia_engine_LlamaEngine_completion(
                 ahora - t0).count();
             reportar_estado(env, jid, "generando");
         }
-        // Avisos de vida cada ~2 s mientras el usuario espera el primer stream.
-        if (ahora - ultimo_aviso > std::chrono::seconds(2) && pendiente.empty()) {
-            const double tps = generados * 1000.0 /
-                std::chrono::duration_cast<std::chrono::milliseconds>(
-                    ahora - t0).count();
+        // Aviso de vida cada ~2 s con tok/s reales.
+        if (ahora - ultimo_aviso > std::chrono::seconds(2)) {
+            const long ms_hasta_ahora = std::chrono::duration_cast<std::chrono::milliseconds>(
+                ahora - t0).count();
+            const double tps = ms_hasta_ahora > 0 ? generados * 1000.0 / ms_hasta_ahora : 0.0;
             char buf[64];
-            snprintf(buf, sizeof(buf), "procesando %.1f tok/s", tps);
+            snprintf(buf, sizeof(buf), "generando · %.1f tok/s", tps);
             reportar_estado(env, jid, buf);
             ultimo_aviso = ahora;
         }
@@ -256,6 +277,15 @@ Java_com_spes_ia_engine_LlamaEngine_completion(
     if (!pendiente.empty() && error.empty()) reportar_token(env, jid, pendiente);
     llama_sampler_free(sampler);
 
+    // El KV cache queda válido solo si la generación terminó bien; en otro caso
+    // se descarta y el próximo turno reprocesa (estado consistente garantizado).
+    if (valido) {
+        session->cache = tokens;
+        for (llama_token t : tokens_generados) session->cache.push_back(t);
+    } else {
+        session->cache.clear();
+    }
+
     const long ms = std::chrono::duration_cast<std::chrono::milliseconds>(
         std::chrono::steady_clock::now() - t0).count();
 
@@ -268,6 +298,7 @@ Java_com_spes_ia_engine_LlamaEngine_completion(
         json += "\"ms\":" + std::to_string(ms) + ",";
         json += "\"primer_ms\":" + std::to_string(primer_ms < 0 ? ms : primer_ms) + ",";
         json += "\"prompt_n\":" + std::to_string(prompt_n) + ",";
+        json += "\"cache_n\":" + std::to_string(prefijo) + ",";
         json += "\"plantilla\":\"" + pc.plantilla + "\"";
     }
     json += "}";

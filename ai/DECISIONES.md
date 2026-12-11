@@ -203,6 +203,43 @@ y la inferencia corría varias veces más lenta que la de Termux (Release). Ahor
 `@Volatile engineHandle`, para que un error nativo nunca deje los "3 puntos"
 colgados sin error.
 
+### D14 — v4.3: velocidad (caché de prefijo KV), métricas visibles, idle real y multi-modelo por roles (2026-12-11)
+
+**Reporte del teléfono**: la IA responde (D13 funciona) pero es lenta, el
+indicador de tok/s no se ve, la imagen se corre a la izquierda al enviar, vuelve
+a T-pose y no hay multi-modelo.
+
+1. **Velocidad — caché de prefijo KV (lo que hacen los slots de llama-server y
+   llama.rn)**: cada turno reprocesaba TODO el historial. Ahora el JNI guarda los
+   tokens ya en el KV cache; en el turno siguiente calcula el prefijo común y
+   decodifica solo lo nuevo (`llama_memory_seq_rm(mem, 0, prefijo, -1)` +
+   `llama_batch_get_one(tokens + prefijo, …)`). Multi-turno = prompt casi gratis.
+   Si la generación se cancela o falla, el cache se descarta (estado consistente).
+   El aviso "reutilizando N tok del contexto" sale en el indicador.
+2. **Métricas visibles**: bajo cada respuesta aparece una línea con tok/s, tokens
+   generados, latencia del primer token, tokens reutilizados y modelo usado. Los
+   avisos periódicos del indicador ahora muestran tok/s reales cada ~2 s (antes la
+   condición de envío casi nunca se cumplía — por eso no se veía).
+3. **Imagen corrida a la izquierda**: el manifest no tenía
+   `android:windowSoftInputMode` → al abrirse el teclado Android **panea** la
+   ventana y corta el canvas/fondo. Fix: `adjustResize` (la ventana se redimensiona
+   y el listener de resize reencuadra la cámara).
+4. **T-pose — causa raíz encontrada con evidencia**: el `idle.vrma` del pack
+   tk256ailab solo anima **3 canales** (rightUpperArm + lookAt + expresión happy);
+   los otros 49 huesos quedan en la pose bind del VRM = T-pose. Verificado
+   parseando los GLB (idle: 3 canales vs. goodbye/thinking/relax: 52). Fix: el
+   reposo base ahora es `relax.vrma` (52 canales, 3.93 s) en LoopRepeat infinito;
+   todo gesto termina con crossfade a ese bucle → nunca T-pose.
+5. **Multi-modelo por roles (agéntico, respetando D03)**: roles
+   `coordinador` (rápido: juegos, reacciones, saludos) y `cerebro` (conversación
+   compleja) asignables por modelo en ⚙ → Modelos (toggle). Reglas de selección:
+   chat en juego y comentarios → coordinador; chat principal 'auto' → cerebro si
+   el turno/historial es largo, si no coordinador; si ningún modelo tiene el rol
+   se usa el activo (con 1 solo modelo importado no cambia nada). Si el rol pide
+   otro modelo, se hace auto-swap con feedback ("cargando…", registrado en Diag).
+   Recorte de historial a system + 14 mensajes para que el prompt quepa en 4096.
+   Visión (mtmd) sigue en el backlog — requiere mtmd + LFM2.5-VL (D04).
+
 Referencias: llama.cpp `common/chat.h` (common_chat_templates_init/apply),
 `tools/server/server-chat.cpp:820`,
 `examples/llama.android/lib/src/main/cpp/ai_chat.cpp`,
@@ -234,6 +271,8 @@ github.com/mybigday/llama.rn `cpp/rn-llama.cpp` (usado por PocketPal AI y Chatte
 | F18 | Minijuegos sin la IA | No se entendió la premisa: la IA debe ser oponente/participante, reaccionar a las jugadas (gesto, voz, frase) y poder conversarse durante la partida | v4: cada juego publica eventos al parent; index.html los traduce a gestos/TTS/frases generadas por el LLM con contexto de partida; chat lateral en la vista de juego |
 | F19 | Descargas de GGUF fallidas con el Download Manager de Android | Download Manager no fiable en crDroid | Usuario cambió a 1DM |
 | F20 | La IA nunca responde: "3 puntos" infinitos sin texto ni error (todos los modelos) | **Bug JNI**: `reportar_token` pasaba 1 argumento a un método de 2 (`reportToken(id, pieza)`) → UB: tokens descartados por `id` inválido y callback que moría a mitad de generación; agravado por plantilla ChatML hardcodeada (LFM2.5/Granite no la usan) y build nativa **Debug -O0** (varias veces más lenta que Termux) | v4.1: JNI con 2 argumentos + `ExceptionCheck`; watchdog 180 s; `primer_ms` en Diag. v4.2 (D13): prompt vía el motor Jinja real de llama.cpp con la plantilla del GGUF (mismo camino que llama-server/llama.rn), **fallbacks por modelo eliminados**, build nativa Release, catch Throwable + finally en chat(), `@Volatile engineHandle`, telemetría `onChatEstado` en el UI; test host 4/4 del render Jinja |
+
+| F21 | Lento frente a Termux; sin indicador de tok/s; imagen se corre al enviar; T-pose tras gestos; un solo modelo | (1) cada turno reprocesaba todo el historial, (2) condición del aviso de estado casi nunca se cumplía, (3) sin `windowSoftInputMode` → paneo del teclado, (4) `idle.vrma` solo anima 3 canales (evidencia: parse GLB), (5) faltaba selección por roles | v4.3 (D14): caché de prefijo KV estilo llama-server; métricas por mensaje + avisos reales; `adjustResize`; idle base = relax.vrma (52 canales) en bucle; roles coordinador/cerebro con auto-swap |
 
 ---
 
