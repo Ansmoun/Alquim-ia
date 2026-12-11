@@ -87,3 +87,12 @@ M4: editor visual). Formato:
 - Labio-sync: por palabra (`onTtsRango`) en TTS nativo; Web Speech queda como
   fallback solo fuera del APK.
 - Pendiente (M3+): voces Piper como paquete descargable.
+- La creación de TTS/STT es defensiva (try/catch, instancias nullable): un
+  motor de voz ausente o un callback síncrono de error no tira la app.
+
+## Pruebas
+
+- `webtest/webtest.py`: E2E del WebView con Chrome headless y puente simulado.
+- `app/src/test/java/com/spes/ia/BootTest.kt`: arranca MainActivity en la JVM
+  con Robolectric y valida el puente — corre con
+  `gradle testDebugUnitTest --no-daemon`; se ejecuta antes de cada APK nuevo.

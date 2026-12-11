@@ -1,0 +1,54 @@
+package com.spes.ia
+
+import org.json.JSONArray
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.Robolectric
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+
+/**
+ * Arranca MainActivity en la JVM (Robolectric): reproduce el crash de onCreate
+ * que solo aparecía en el teléfono (TtsManager en el arranque).
+ */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34])
+class BootTest {
+
+    @Test
+    fun actividadArrancaSinCrash() {
+        val controller = Robolectric.buildActivity(MainActivity::class.java)
+        controller.setup()
+        val actividad = controller.get()
+        assertNotNull(actividad.window)
+        controller.pause().stop().destroy()
+    }
+
+    @Test
+    fun puenteRespondeJsonValido() {
+        val controller = Robolectric.buildActivity(MainActivity::class.java)
+        controller.setup()
+        val actividad = controller.get()
+        val puente = actividad.Bridge()
+
+        assertEquals("sin_modelo", puente.engineStatus())
+
+        val modelos = JSONArray(puente.listModels())
+        assertEquals(0, modelos.length())
+
+        JSONArray(puente.ttsListar())
+
+        assertTrue(puente.leerReglas().isNotEmpty())
+        JSONArray(puente.ruleTrigger("emocion", "feliz"))
+
+        puente.ttsHablar("prueba")
+        puente.ttsParar()
+        puente.sttIniciar()
+        puente.sttParar()
+
+        controller.pause().stop().destroy()
+    }
+}
