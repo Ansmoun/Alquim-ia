@@ -83,6 +83,33 @@
   está (p. ej. Robolectric en JVM). Ahora `LlamaEngine.cargar()` intenta la carga
   una vez, con catch; los tests unitarios vuelven a pasar sin tocar el teléfono.
 
+### D12 — Causa raíz de "la IA nunca responde" (F20, 2026-12-11)
+Investigación completa de la cadena JS → puente → JNI → callback para el síntoma
+"3 puntos animados para siempre, sin respuesta ni error". Causas demostradas en
+código:
+1. **Bug JNI (crítico)**: `reportar_token` llamaba `CallStaticVoidMethod` con **un
+   solo argumento** para `reportToken(String id, String pieza)`, que exige **dos**.
+   JNI leía el `id` de un registro con basura → comportamiento indefinido: o los
+   tokens llegaban sin `id` y `onChatToken` los descartaba todos
+   (`streaming.id !== json.id`), o el callback moría a mitad de generación y el
+   resultado final nunca volvía al WebView. **Este es el mecanismo exacto del
+   síntoma: el texto se generaba pero nunca cruzaba al UI.**
+2. **Plantilla de prompt equivocada**: se hardcodeaba ChatML (`<|im_start|>`) para
+   todos los modelos. LFM2.5 usa su propio formato (`<|startoftext|>user\n…\nassistant`)   y Granite el suyo → texto degenerado o EOG inmediato.
+3. **Sin diagnóstico de etapas ni techo**: si la generación se colgaba, el UI se
+   quedaba en "escribiendo…" para siempre.
+
+Correcciones:
+- JNI: los 2 argumentos siempre; `ExceptionCheck` tras el callback.
+- El prompt se construye ahora en C++ con `llama_chat_apply_template` usando la
+  plantilla Jinja **embebida en el propio GGUF** (igual que llama-server), con
+  fallback LFM2 (`<|startoftext|>`) y ChatML. La plantilla usada queda registrada
+  en la respuesta (`"plantilla": modelo|lfm2|chatml`) y en el Diag.
+- Watchdog nativo de 180 s → error claro en vez de puntos infinitos.
+- Telemetría: `primer_ms` (latencia del primer token) en la respuesta y en Diag;
+  si vuelve a fallar, Diag mostrará exactamente en qué etapa se detiene.
+- Robolectric: contrato del callback de tokens (id+pieza) como test.
+
 ### D11 — v4: interfaz por vistas + "jugar con la IA" (2026-12-11)
 - **Interfaz** (referencias Oshikoi/PocketPal): navegación inferior fija con 3
   vistas (Chat / Juegos / Ajustes) y transición lateral animada; la vista de
@@ -150,6 +177,7 @@
 | F17 | Pong aburrido y horizontal en una app vertical | Orientación equivocada y sin gracia; además el canvas sin `width:100%` dentro de un flex `align-items:center` tomaba tamaño intrínseco | v4: vertical (paleta abajo) con power-ups y niveles; `width:100%` en el canvas |
 | F18 | Minijuegos sin la IA | No se entendió la premisa: la IA debe ser oponente/participante, reaccionar a las jugadas (gesto, voz, frase) y poder conversarse durante la partida | v4: cada juego publica eventos al parent; index.html los traduce a gestos/TTS/frases generadas por el LLM con contexto de partida; chat lateral en la vista de juego |
 | F19 | Descargas de GGUF fallidas con el Download Manager de Android | Download Manager no fiable en crDroid | Usuario cambió a 1DM |
+| F20 | La IA nunca responde: "3 puntos" infinitos sin texto ni error (todos los modelos) | **Bug JNI**: `reportar_token` pasaba 1 argumento a un método de 2 (`reportToken(id, pieza)`) → UB: tokens descartados por `id` inválido y callback que moría a mitad de generación; agravado por plantilla ChatML hardcodeada (LFM2.5/Granite no la usan) | v4.1: JNI con 2 argumentos + `ExceptionCheck`; prompt vía `llama_chat_apply_template` con la plantilla del GGUF + fallbacks LFM2/ChatML; watchdog 180 s; `primer_ms` y plantilla usada en Diag; test Robolectric del contrato |
 
 ---
 

@@ -23,7 +23,10 @@ object LlamaEngine {
     external fun loadModel(path: String, contextSize: Int, threads: Int): Long
     external fun freeModel(handle: Long)
     external fun cancelar()
-    external fun completion(handle: Long, prompt: String, maxTokens: Int, temperature: Float): String
+    external fun completion(
+        handle: Long, id: String, roles: Array<String>, contenidos: Array<String>,
+        maxTokens: Int, temperature: Float,
+    ): String
 
     @JvmStatic
     fun reportToken(id: String, pieza: String) {

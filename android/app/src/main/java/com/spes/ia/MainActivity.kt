@@ -166,17 +166,6 @@ class MainActivity : Activity() {
             if (idx >= 0 && c.moveToFirst()) c.getString(idx) else null
         }
 
-    private fun construirPrompt(messages: JSONArray): String {
-        val sb = StringBuilder()
-        for (i in 0 until messages.length()) {
-            val m = messages.getJSONObject(i)
-            sb.append("<|im_start|>").append(m.optString("role", "user")).append('\n')
-                .append(m.optString("content", "")).append("<|im_end|>\n")
-        }
-        sb.append("<|im_start|>assistant\n")
-        return sb.toString()
-    }
-
     fun cargarModeloActivo(onDone: (String) -> Unit) {
         executor.execute {
             val respuesta = try {
@@ -313,8 +302,18 @@ class MainActivity : Activity() {
                         })
                     } else {
                         generando.set(true)
-                        val prompt = construirPrompt(JSONArray(messagesJson))
-                        val bruto = LlamaEngine.completion(engineHandle, prompt, maxTokens, temperature)
+                        val mensajes = JSONArray(messagesJson)
+                        val roles = ArrayList<String>(mensajes.length())
+                        val contenidos = ArrayList<String>(mensajes.length())
+                        for (i in 0 until mensajes.length()) {
+                            val m = mensajes.getJSONObject(i)
+                            roles.add(m.optString("role", "user"))
+                            contenidos.add(m.optString("content", ""))
+                        }
+                        val bruto = LlamaEngine.completion(
+                            engineHandle, id,
+                            roles.toTypedArray(), contenidos.toTypedArray(),
+                            maxTokens, temperature)
                         generando.set(false)
                         val json = JSONObject(bruto)
                         if (json.has("error")) {
@@ -324,12 +323,14 @@ class MainActivity : Activity() {
                             val texto = json.optString("texto", "")
                             val tokens = json.optInt("tokens", 0)
                             val ms = json.optLong("ms", 0)
+                            val primerMs = json.optLong("primer_ms", ms)
                             if (tokens > 0 && ms > 0) {
                                 ultimoRendimiento.put("tokens", tokens)
                                 ultimoRendimiento.put("ms", ms)
                                 ultimoRendimiento.put("tps", String.format(Locale.US, "%.1f", tokens * 1000.0 / ms))
                             }
-                            logDiag("chat: $tokens tokens en ${ms / 1000.0}s")
+                            logDiag("chat: $tokens tokens en ${ms / 1000.0}s " +
+                                "(primer token: ${primerMs}ms, plantilla: ${json.optString("plantilla", "?")})")
                             respuesta.put("content", texto)
                         }
                     }

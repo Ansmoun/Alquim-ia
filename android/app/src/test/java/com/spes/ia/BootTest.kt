@@ -1,5 +1,6 @@
 package com.spes.ia
 
+import com.spes.ia.engine.LlamaEngine
 import org.json.JSONArray
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
@@ -50,6 +51,18 @@ class BootTest {
         puente.sttParar()
 
         controller.pause().stop().destroy()
+    }
+
+    @Test
+    fun reportTokenEnviaIdYPieza() {
+        val recibidos = mutableListOf<Pair<String, String>>()
+        LlamaEngine.escuchaTokens = { id, pieza -> recibidos.add(id to pieza) }
+        try {
+            LlamaEngine.reportToken("r1", " Hola")
+            assertEquals(listOf("r1" to " Hola"), recibidos)
+        } finally {
+            LlamaEngine.escuchaTokens = null
+        }
     }
 
     @Test
