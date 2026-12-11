@@ -5,35 +5,35 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
 <title>Ludo</title>
 <style>
-  html,body { margin:0; height:100%; background:#0e0e16; color:#e8e8f2; overflow:hidden;
-    font-family:system-ui,sans-serif; user-select:none; }
-  #estado { text-align:center; font-size:14px; color:#9a9ab0; min-height:22px; padding:4px; }
-  #tablero { display:grid; grid-template-columns:repeat(15,1fr); width:min(96vw,460px); aspect-ratio:1;
-    margin:2px auto; border-radius:8px; overflow:hidden; }
-  .cel { position:relative; background:#1a1a26; }
-  .rojo { background:#7a2020; } .verde { background:#1f6a2f; } .amarillo { background:#8a7a1f; } .azul { background:#20497a; }
+  html,body { margin:0; height:100%; background:#0b0b14; color:#e8e8f2; overflow:hidden;
+    font-family:system-ui,sans-serif; user-select:none; display:flex; flex-direction:column; }
+  #estado { text-align:center; font-size:13.5px; color:#9a9ab0; min-height:20px; padding:6px 10px 2px; }
+  #tira { flex:1; display:flex; align-items:center; justify-content:center; min-height:0; }
+  #tablero { position:relative; }
+  .cel { position:absolute; background:#1a1a26; border:1px solid #ffffff08; }
+  .rojo { background:#7a2020; } .verde { background:#1f6a2f; }
   .centro { background:#3a2a5a; }
   .camino { background:#c8c8d8; }
   .segura::after { content:'★'; position:absolute; inset:0; display:flex; align-items:center;
     justify-content:center; font-size:9px; color:#0006; }
-  .ficha { position:absolute; width:78%; height:78%; left:11%; top:11%; border-radius:50%;
-    border:2px solid #0008; display:flex; align-items:center; justify-content:center;
-    font-size:10px; color:#0009; cursor:pointer; z-index:2; }
+  .ficha { position:absolute; border-radius:50%; border:2px solid #0008; cursor:pointer; z-index:2;
+    box-shadow:0 2px 4px #0006; }
   .ficha.movible { animation: pulso 0.8s infinite; }
-  @keyframes pulso { 50% { transform:scale(1.18); } }
-  #zona { display:flex; justify-content:center; align-items:center; gap:14px; padding:8px; }
-  #dado { width:52px; height:52px; border-radius:10px; background:#e8e8f2; color:#111; font-size:26px;
+  @keyframes pulso { 50% { transform:scale(1.2); } }
+  #zona { display:flex; justify-content:center; align-items:center; gap:16px;
+    padding:8px 0 calc(12px + env(safe-area-inset-bottom)); }
+  #dado { width:54px; height:54px; border-radius:12px; background:#e8e8f2; color:#111; font-size:26px;
     display:flex; align-items:center; justify-content:center; font-weight:700; cursor:pointer; border:none; }
-  #dado:disabled { opacity:.5; }
+  #dado:disabled { opacity:.45; }
   #meta { font-size:12px; color:#9a9ab0; }
 </style>
 </head>
 <body>
-<div id="estado">Tira el dado. Necesitas un 6 para sacar ficha de la base.</div>
-<div id="tablero"></div>
+<div id="estado">Tira el dado. Con un 6 sacas ficha y repites turno.</div>
+<div id="tira"><div id="tablero"></div></div>
 <div id="zona">
   <button id="dado">🎲</button>
-  <span id="meta">Rojo: tú · Verde, amarillo y azul: IA</span>
+  <span id="meta">Rojo: tú · Verde: Aria</span>
 </div>
 <script>
 const TRACK = [
@@ -53,27 +53,35 @@ const TRACK = [
 const HOGAR = [
   [[1,7],[2,7],[3,7],[4,7],[5,7]],
   [[7,1],[7,2],[7,3],[7,4],[7,5]],
-  [[13,7],[12,7],[11,7],[10,7],[9,7]],
-  [[7,13],[7,12],[7,11],[7,10],[7,9]],
 ];
-const INICIOS = [0, 13, 26, 39];
+const INICIOS = [0, 26];
 const SEGUROS = new Set([0, 8, 13, 21, 26, 34, 39, 47]);
 const BASES = [
-  [[0,0],[0,1],[1,0],[1,1]], [[10,0],[10,1],[11,0],[11,1]],
-  [[10,10],[10,11],[11,10],[11,11]], [[0,10],[0,11],[1,10],[1,11]],
+  [[0,0],[0,1],[1,0],[1,1]],
+  [[13,13],[13,14],[14,13],[14,14]],
 ];
-const NOMBRES = ['Rojo','Verde','Amarillo','Azul'];
-const COLORES = ['#d04040','#40a055','#d0b030','#4070c0'];
+const NOMBRES = ['Tú', 'Aria'];
+const COLORES = ['#d04040', '#40a055'];
 const DADOS = ['⚀','⚁','⚂','⚃','⚄','⚅'];
+
+function avisar(clave, datos) {
+  try { parent.postMessage({ juego:'ludo', clave, datos: datos || {} }, '*'); } catch (e) { }
+}
+function avisarEstado() {
+  const enMeta = (j) => fichas.filter(f => f.jugador === j && f.pos === 56).length;
+  const cerca = (j) => fichas.filter(f => f.jugador === j && f.pos >= 40).length;
+  try { parent.postMessage({ juego:'ludo', clave:'estado',
+    resumen: `Ludo: tú tienes ${enMeta(0)} fichas en meta y ${cerca(0)} cerca; Aria tiene ${enMeta(1)} en meta y ${cerca(1)} cerca.` }, '*'); } catch (e) { }
+}
 
 const estado = document.getElementById('estado');
 const tablero = document.getElementById('tablero');
 const dadoBtn = document.getElementById('dado');
 
 let fichas = [];
-for (let j = 0; j < 4; j++) for (let f = 0; j < 4; f++)
+for (let j = 0; j < 2; j++) for (let f = 0; f < 4; f++)
   fichas.push({ jugador: j, num: f, pos: -1 });
-let turno = 0, dado = 0, fase = 'tirar', seisSeguidos = 0, terminado = false;
+let turno = 0, dado = 0, fase = 'tirar', terminado = false;
 
 function celdaDe(f) {
   if (f.pos < 0) return BASES[f.jugador][f.num];
@@ -98,59 +106,95 @@ function capturas(pos, jugador) {
   return presa;
 }
 function mover(f, d) {
-  if (f.pos < 0) f.pos = 0;
+  const salia = f.pos < 0;
+  if (salia) f.pos = 0;
   else f.pos += d;
-  for (const presa of capturas(f.pos, f.jugador)) presa.pos = -1;
-  if (f.pos === 56 && fichas.filter(x => x.jugador === f.jugador && x.pos === 56).length === 4) {
+  for (const presa of capturas(f.pos, f.jugador)) {
+    presa.pos = -1;
+    avisar(presa.jugador === 0 ? 'captura_ia' : 'captura_tu');
+  }
+  if (salia) avisar('saca_ficha');
+  if (d === 6) avisar('seis');
+  if (fichas.filter(x => x.jugador === f.jugador && x.pos === 56).length === 4) {
     terminado = true;
-    estado.textContent = '🎉 ¡Ganó ' + NOMBRES[f.jugador] + '! Toca el dado para nueva partida.';
+    fase = 'fin';
+    if (f.jugador === 0) { estado.textContent = '🎉 ¡Ganaste! Toca el dado para nueva partida.'; avisar('ganaste'); }
+    else { estado.textContent = 'Ganó Aria. Toca el dado para revancha.'; avisar('perdiste'); }
+    avisarEstado();
   }
 }
 function movibles(j, d) {
   return fichas.filter(f => f.jugador === j && legal(f, d));
 }
 function aplicar(f, d) {
-  const capturo = capturas(f.pos < 0 ? 0 : f.pos + d, f.jugador).length > 0 && d > 0;
-  const antes = f.pos;
   mover(f, d);
-  const repite = dado === 6 || capturo;
   if (!terminado) {
-    if (repite) fase = 'tirar';
-    else siguienteTurno();
-  } else fase = 'fin';
+    if (d === 6) fase = 'tirar';
+    else { turno = 1 - turno; fase = 'tirar'; dado = 0; }
+  }
+  render();
+  if (!terminado && turno !== 0 && fase === 'tirar') setTimeout(tirarIa, 700);
+}
+
+dadoBtn.onclick = () => {
+  if (terminado) { nuevaPartida(); return; }
+  if (fase !== 'tirar' || turno !== 0) return;
+  tirar(0);
+};
+function nuevaPartida() {
+  for (const f of fichas) f.pos = -1;
+  turno = 0; dado = 0; terminado = false; fase = 'tirar';
+  dadoBtn.textContent = '🎲';
+  estado.textContent = 'Tira el dado. Con un 6 sacas ficha y repites turno.';
+  avisar('inicio');
+  avisarEstado();
   render();
 }
-function siguienteTurno() { turno = (turno + 1) % 4; fase = 'tirar'; dado = 0; }
-
-function tirar() {
-  if (terminado) { location.reload(); return; }
-  if (fase !== 'tirar') return;
+function tirar(j) {
   dado = 1 + Math.floor(Math.random() * 6);
   dadoBtn.textContent = DADOS[dado - 1];
-  const ms = movibles(turno, dado);
+  const ms = movibles(j, dado);
   if (!ms.length) {
-    estado.textContent = NOMBRES[turno] + ' saca ' + dado + ' — sin jugadas.';
+    estado.textContent = NOMBRES[j] + (j ? ' saca ' : ' sacas ') + dado + ' — sin jugadas.';
     fase = 'espera';
     render();
-    setTimeout(() => { if (dado === 6 && fase === 'espera') { fase = 'tirar'; estado.textContent = 'Vuelve a tirar.'; render(); }
-      else if (fase === 'espera') siguienteTurno(), render(), pensarIa(); }, 700);
+    setTimeout(() => {
+      if (terminado) return;
+      if (dado === 6) {
+        fase = 'tirar';
+        estado.textContent = '¡Repites turno!';
+        render();
+        if (j !== 0) setTimeout(tirarIa, 600);
+      } else {
+        turno = 1 - j; fase = 'tirar'; dado = 0;
+        render();
+        if (turno !== 0) setTimeout(tirarIa, 600);
+        else estado.textContent = 'Tu turno: tira el dado.';
+      }
+    }, 750);
     return;
   }
   fase = 'mover';
-  estado.textContent = 'Turno de ' + NOMBRES[turno] + (turno === 0 ? ' (tú)' : ' (IA)') + ': mueve una ficha ' + dado + '.';
+  estado.textContent = j === 0
+    ? 'Mueve una ficha ' + dado + '.'
+    : 'Aria saca ' + dado + '…';
   render();
-  if (turno !== 0) setTimeout(jugadaIa, 650);
+  if (j !== 0) setTimeout(jugadaIa, 650);
+}
+function tirarIa() {
+  if (terminado || fase !== 'tirar' || turno === 0) return;
+  tirar(1);
 }
 function mejorJugadaIa(ms, d) {
   let mejor = null, puntos = -1;
   for (const f of ms) {
     let p = 0;
     const destino = f.pos < 0 ? 0 : f.pos + d;
-    if (capturas(f.pos < 0 ? 0 : destino, f.jugador).length) p += 50;
+    if (capturas(destino, 1).length) p += 50;
     if (destino === 56) p += 40;
     if (destino >= 51) p += 25;
     if (f.pos < 0) p += 15;
-    const abs = (INICIOS[f.jugador] + destino) % 52;
+    const abs = (INICIOS[1] + destino) % 52;
     if (destino < 51 && SEGUROS.has(abs)) p += 10;
     p += destino * 0.1 + Math.random();
     if (p > puntos) { puntos = p; mejor = f; }
@@ -158,15 +202,11 @@ function mejorJugadaIa(ms, d) {
   return mejor;
 }
 function jugadaIa() {
-  if (fase !== 'mover' || turno === 0) return;
-  const ms = movibles(turno, dado);
+  if (terminado || fase !== 'mover' || turno === 0) return;
+  const ms = movibles(1, dado);
   if (!ms.length) return;
   aplicar(mejorJugadaIa(ms, dado), dado);
-  if (fase === 'tirar' && turno !== 0) setTimeout(tirar, 700);
 }
-function pensarIa() { if (turno !== 0 && fase === 'tirar') setTimeout(tirar, 700); }
-
-dadoBtn.onclick = () => { if (fase === 'tirar' && turno === 0) tirar(); };
 
 function celdaTocada(x, y) {
   if (fase !== 'mover' || turno !== 0) return;
@@ -174,8 +214,20 @@ function celdaTocada(x, y) {
   if (f) aplicar(f, dado);
 }
 
+/* tablero con tamaño por JS (sin aspect-ratio: los WebView viejos no lo soportan) */
+let lado = 300;
+function ajustar() {
+  const tira = document.getElementById('tira');
+  lado = Math.max(240, Math.min(tira.clientWidth, tira.clientHeight) - 8);
+  tablero.style.width = lado + 'px';
+  tablero.style.height = lado + 'px';
+  render();
+}
+addEventListener('resize', ajustar);
+
 function render() {
   tablero.innerHTML = '';
+  const cell = lado / 15;
   const mapa = {};
   for (const f of fichas) {
     const c = celdaDe(f);
@@ -184,17 +236,27 @@ function render() {
   }
   const clases = new Map();
   for (let i = 0; i < 52; i++) clases.set(TRACK[i].join(','), 'camino');
-  for (let j = 0; j < 4; j++) {
-    for (const c of HOGAR[j]) clases.set(c.join(','), NOMBRES[j].toLowerCase());
-    clases.set(TRACK[INICIOS[j]].join(','), NOMBRES[j].toLowerCase());
+  for (let j = 0; j < 2; j++) {
+    for (const c of HOGAR[j]) clases.set(c.join(','), NOMBRES[j] === 'Tú' ? 'rojo' : 'verde');
+    clases.set(TRACK[INICIOS[j]].join(','), NOMBRES[j] === 'Tú' ? 'rojo' : 'verde');
   }
   clases.set('7,7', 'centro');
-  for (let j = 0; j < 4; j++) for (const c of BASES[j]) clases.set(c.join(','), NOMBRES[j].toLowerCase());
+  clases.set('7,8', 'centro');
+  clases.set('8,7', 'centro');
+  clases.set('8,8', 'centro');
+  for (let j = 0; j < 2; j++) for (const c of BASES[j])
+    clases.set(c.join(','), NOMBRES[j] === 'Tú' ? 'rojo' : 'verde');
   for (let y = 0; y < 15; y++) for (let x = 0; x < 15; x++) {
-    const d = document.createElement('div');
     const k = x + ',' + y;
-    d.className = 'cel ' + (clases.get(k) || '');
-    if (clases.get(k) === 'camino') {
+    const cl = clases.get(k);
+    if (!cl) continue;
+    const d = document.createElement('div');
+    d.className = 'cel ' + cl;
+    d.style.left = (x * cell) + 'px';
+    d.style.top = (y * cell) + 'px';
+    d.style.width = cell + 'px';
+    d.style.height = cell + 'px';
+    if (cl === 'camino') {
       const abs = TRACK.findIndex(c => c[0] === x && c[1] === y);
       if (SEGUROS.has(abs)) d.classList.add('segura');
     }
@@ -204,8 +266,11 @@ function render() {
         const e = document.createElement('div');
         e.className = 'ficha';
         e.style.background = COLORES[f.jugador];
-        if (lista.length > 1) { e.style.width = '52%'; e.style.height = '52%';
-          e.style.left = (10 + i * 22) + '%'; e.style.top = (10 + (i % 2) * 30) + '%'; }
+        const tam = lista.length > 1 ? cell * 0.52 : cell * 0.78;
+        e.style.width = tam + 'px';
+        e.style.height = tam + 'px';
+        e.style.left = (x * cell + (lista.length > 1 ? cell * (0.1 + (i % 2) * 0.36) : cell * 0.11)) + 'px';
+        e.style.top = (y * cell + (lista.length > 1 ? cell * (0.1 + Math.floor(i / 2) * 0.36) : cell * 0.11)) + 'px';
         if (fase === 'mover' && turno === f.jugador && legal(f, dado)) {
           e.classList.add('movible');
           e.onclick = () => celdaTocada(x, y);
@@ -217,8 +282,9 @@ function render() {
     tablero.appendChild(d);
   }
 }
-render();
-setTimeout(pensarIa, 100);
+
+avisar('inicio');
+ajustar();
 </script>
 </body>
 </html>

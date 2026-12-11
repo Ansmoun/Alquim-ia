@@ -13,6 +13,10 @@ import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.Toast
 import com.spes.ia.engine.LlamaEngine
+import java.io.File
+import java.io.FileInputStream
+import java.io.FileOutputStream
+import android.util.Base64
 import com.spes.ia.engine.ModelRegistry
 import com.spes.ia.rules.RuleEngine
 import com.spes.ia.voz.SttManager
@@ -77,6 +81,16 @@ class MainActivity : Activity() {
                 if (request.url.host != HOST_ASSETS) return null
                 val ruta = request.url.path?.trimStart('/') ?: return null
                 if (ruta.isEmpty() || ruta.contains("..")) return null
+                if (ruta == FONDO_USUARIO) {
+                    val archivo = File(filesDir, FONDO_USUARIO)
+                    if (!archivo.isFile) return null
+                    return try {
+                        val stream = FileInputStream(archivo)
+                        val r = WebResourceResponse("image/jpeg", null, stream)
+                        r.responseHeaders = mapOf("Cache-Control" to "no-store")
+                        r
+                    } catch (e: Exception) { null }
+                }
                 val mime = when (ruta.substringAfterLast('.', "")) {
                     "html" -> "text/html"
                     "js", "mjs" -> "text/javascript"
@@ -262,6 +276,22 @@ class MainActivity : Activity() {
         fun asignarRol(id: String, rol: String): Boolean = registry.guardarRol(id, rol)
 
         @JavascriptInterface
+        fun guardarFondo(dataUrl: String): String {
+            return try {
+                val base64 = dataUrl.substringAfter("base64,", "")
+                if (base64.isEmpty()) return ""
+                val bytes = Base64.decode(base64, Base64.DEFAULT)
+                FileOutputStream(File(filesDir, FONDO_USUARIO)).use { it.write(bytes) }
+                "/$FONDO_USUARIO"
+            } catch (e: Exception) { logDiag("ERROR fondo: ${e.message}"); "" }
+        }
+
+        @JavascriptInterface
+        fun quitarFondo() {
+            try { File(filesDir, FONDO_USUARIO).delete() } catch (_: Exception) { }
+        }
+
+        @JavascriptInterface
         fun cancelarChat() {
             if (generando.get()) {
                 LlamaEngine.cancelar()
@@ -388,6 +418,7 @@ class MainActivity : Activity() {
         private const val REQ_IMPORT = 1001
         private const val REQ_MIC = 1002
         private const val HOST_ASSETS = "appassets.local"
-        const val VERSION_PUENTE = "3.0.0"
+        const val VERSION_PUENTE = "4.0.0"
+        const val FONDO_USUARIO = "fondo-usuario.jpg"
     }
 }

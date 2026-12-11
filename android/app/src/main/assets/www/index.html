@@ -2,13 +2,15 @@
 <html lang="es">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <title>IA Local — Avatar spes</title>
 <style>
   :root {
-    --bg:#0b0b14; --panel:#15152299; --card:#1c1c2b; --card-2:#242438;
-    --accent:#8b7cff; --accent-2:#5a8bff; --text:#eceaf6; --muted:#8f8fa8;
-    --ok:#4cd97c; --warn:#e0a555; --danger:#e05555; --radio:16px;
+    --bg:#0b0b14; --panel:rgba(22,22,34,.92); --panel-2:rgba(28,28,43,.92);
+    --card:#1c1c2b; --card-2:#242438;
+    --accent:#8b7cff; --accent-2:#5a8bff; --text:#eceaf6; --muted:#9a9ab4;
+    --ok:#4cd97c; --warn:#e0a555; --danger:#e05555; --radio:18px;
+    --nav-h:calc(58px + env(safe-area-inset-bottom));
   }
   * { margin:0; padding:0; box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
   html,body { height:100%; overflow:hidden; background:var(--bg); color:var(--text);
@@ -16,113 +18,146 @@
   button { font-family:inherit; }
 
   #fondo { position:fixed; inset:0; z-index:0;
-    background:radial-gradient(120% 90% at 50% 0%, #221a4a 0%, #0b0b14 60%, #141024 100%);
-    background-size:cover; background-position:center; }
+    background:radial-gradient(120% 90% at 50% 0%, #221a4a 0%, #0b0b14 60%, #141024 100%); }
   #canvas-wrap { position:fixed; inset:0; z-index:1; }
 
-  #status { position:fixed; top:12px; left:12px; z-index:10; display:flex; align-items:center; gap:7px;
-    background:var(--panel); backdrop-filter:blur(12px); -webkit-backdrop-filter:blur(12px);
-    padding:7px 14px; border-radius:20px; font-size:12px; color:var(--muted);
-    border:1px solid #ffffff14; }
-  #status .dot { width:8px; height:8px; border-radius:50%; background:var(--warn); }
-  #status.ok .dot { background:var(--ok); box-shadow:0 0 8px var(--ok); }
-  #status.err .dot { background:var(--danger); }
+  .vista { position:fixed; inset:0; z-index:5; display:flex; flex-direction:column;
+    opacity:0; transform:translateX(26px) scale(.985); pointer-events:none;
+    transition:opacity .26s ease, transform .26s cubic-bezier(.2,.8,.3,1); }
+  .vista.on { opacity:1; transform:none; pointer-events:auto; }
+  .vista.atras { transform:translateX(-26px) scale(.985); }
+  #vista-chat { background:transparent; }
+  #vista-juegos, #vista-ajustes { background:linear-gradient(180deg,#0d0d18f2 0%,#0b0b14f8 100%); }
+  #vista-juego { background:#0b0b14; z-index:30; transform:translateY(100%); }
+  #vista-juego.on { transform:none; }
+  #vista-juego.atras { transform:translateY(100%); }
 
-  #settings-btn { position:fixed; top:12px; right:12px; z-index:10; background:var(--panel);
-    backdrop-filter:blur(12px); -webkit-backdrop-filter:blur(12px);
-    border:1px solid #ffffff14; color:var(--text); font-size:17px; padding:9px 13px; border-radius:20px; }
+  .topbar { display:flex; align-items:center; gap:10px; padding:calc(10px + env(safe-area-inset-top)) 14px 8px; }
+  .topbar .titulo { font-size:17px; font-weight:700; letter-spacing:.3px; }
+  .topbar .sub { font-size:11.5px; color:var(--muted); }
+  .pill { display:inline-flex; align-items:center; gap:6px; background:var(--panel);
+    border:1px solid #ffffff14; border-radius:20px; padding:6px 12px; font-size:11.5px; color:var(--muted); }
+  .pill .dot { width:7px; height:7px; border-radius:50%; background:var(--warn); }
+  .pill.ok .dot { background:var(--ok); box-shadow:0 0 8px var(--ok); }
+  .pill.err .dot { background:var(--danger); }
+  .btn-icono { background:var(--panel); border:1px solid #ffffff14; color:var(--text);
+    width:38px; height:38px; border-radius:50%; font-size:16px; flex-shrink:0;
+    display:flex; align-items:center; justify-content:center; transition:transform .12s; }
+  .btn-icono:active { transform:scale(.9); }
+  .espacio { flex:1; }
 
   #hint { position:fixed; top:50%; left:50%; transform:translate(-50%,-50%); color:var(--muted);
-    font-size:14px; text-align:center; max-width:80vw; z-index:4; }
+    font-size:14px; text-align:center; max-width:80vw; z-index:8; }
   #hint .spinner { width:26px; height:26px; margin:0 auto 12px; border-radius:50%;
     border:3px solid #ffffff22; border-top-color:var(--accent); animation:girar .8s linear infinite; }
   @keyframes girar { to { transform:rotate(360deg); } }
 
-  #chat { position:fixed; left:0; right:0; bottom:0; z-index:5; display:flex; flex-direction:column;
-    max-height:64vh; pointer-events:none; }
-  #messages { overflow-y:auto; padding:10px 14px 6px; display:flex; flex-direction:column; gap:10px; flex:1;
-    mask-image:linear-gradient(transparent, #000 12%); -webkit-mask-image:linear-gradient(transparent, #000 12%);
-    pointer-events:auto; }
+  .zona-msgs { flex:1; overflow-y:auto; padding:8px 14px; display:flex; flex-direction:column; gap:9px; }
   .msg { max-width:86%; padding:10px 14px; border-radius:18px; font-size:14.5px; line-height:1.5;
     white-space:pre-wrap; word-break:break-word; animation:aparecer .22s cubic-bezier(.2,.9,.3,1.2);
-    backdrop-filter:blur(10px); -webkit-backdrop-filter:blur(10px); }
+    background:var(--panel); border:1px solid #ffffff12; }
   @keyframes aparecer { from { opacity:0; transform:translateY(10px) scale(.97); } to { opacity:1; transform:none; } }
   .msg.user { align-self:flex-end; background:linear-gradient(135deg,var(--accent),var(--accent-2));
-    color:#fff; border-bottom-right-radius:6px; box-shadow:0 4px 18px #5a8bff44; }
-  .msg.bot { align-self:flex-start; background:var(--panel); border:1px solid #ffffff12;
-    border-bottom-left-radius:6px; }
+    color:#fff; border:none; border-bottom-right-radius:6px; box-shadow:0 4px 18px #5a8bff44; }
+  .msg.bot { align-self:flex-start; border-bottom-left-radius:6px; }
   .msg.error { align-self:flex-start; background:#2a1518; border:1px solid #e0555566; color:#f0b0b0; }
+  .msg.evento { align-self:center; background:transparent; border:none; color:var(--muted);
+    font-size:12px; padding:2px; }
 
-  #escribiendo { display:none; align-self:flex-start; margin:-2px 0 4px 14px;
+  .escribiendo { display:none; align-self:flex-start; margin-left:14px;
     background:var(--panel); border:1px solid #ffffff12; padding:10px 16px; border-radius:18px;
-    border-bottom-left-radius:6px; pointer-events:auto; }
-  #escribiendo.on { display:flex; gap:5px; align-items:center; }
-  #escribiendo i { width:7px; height:7px; border-radius:50%; background:var(--muted);
+    border-bottom-left-radius:6px; }
+  .escribiendo.on { display:flex; gap:5px; align-items:center; }
+  .escribiendo i { width:7px; height:7px; border-radius:50%; background:var(--muted);
     animation:saltar 1.2s infinite; }
-  #escribiendo i:nth-child(2) { animation-delay:.15s; }
-  #escribiendo i:nth-child(3) { animation-delay:.3s; }
+  .escribiendo i:nth-child(2) { animation-delay:.15s; }
+  .escribiendo i:nth-child(3) { animation-delay:.3s; }
   @keyframes saltar { 0%,60%,100% { transform:none; opacity:.5; } 30% { transform:translateY(-5px); opacity:1; } }
 
-  #input-row { display:flex; gap:8px; padding:8px 12px calc(12px + env(safe-area-inset-bottom)); pointer-events:auto;
+  .fila-input { display:flex; gap:8px; padding:8px 12px calc(10px + env(safe-area-inset-bottom));
     align-items:flex-end; }
-  #input { flex:1; background:var(--panel); border:1px solid #ffffff18; color:var(--text);
-    padding:13px 16px; border-radius:24px; font-size:15px; outline:none;
-    backdrop-filter:blur(12px); -webkit-backdrop-filter:blur(12px); transition:border-color .2s; }
-  #input:focus { border-color:var(--accent); }
+  .fila-input input { flex:1; background:var(--panel); border:1px solid #ffffff18; color:var(--text);
+    padding:13px 16px; border-radius:24px; font-size:15px; outline:none; transition:border-color .2s; }
+  .fila-input input:focus { border-color:var(--accent); }
   .btn { border:none; border-radius:50%; width:48px; height:48px; font-size:18px; flex-shrink:0;
     background:linear-gradient(135deg,var(--accent),var(--accent-2)); color:#fff;
     box-shadow:0 4px 16px #5a8bff55; transition:transform .1s; }
   .btn:active { transform:scale(.92); }
-  .btn:disabled { opacity:.4; }
   .btn.sec { background:var(--card-2); box-shadow:none; }
-  #mic.off { background:var(--card-2); }
-  #send.generando { background:var(--danger); box-shadow:0 4px 16px #e0555555; }
+  .btn.off { background:var(--card-2); }
+  .btn.generando { background:var(--danger); box-shadow:0 4px 16px #e0555555; }
 
-  #settings { position:fixed; top:56px; right:12px; bottom:80px; z-index:11; background:var(--panel);
-    backdrop-filter:blur(20px); -webkit-backdrop-filter:blur(20px);
-    padding:14px; border-radius:20px; display:none; flex-direction:column; gap:10px;
-    width:min(93vw,390px); overflow:hidden; border:1px solid #ffffff16;
-    box-shadow:0 12px 48px #000000aa; }
-  #settings.open { display:flex; animation:aparecer .2s ease-out; }
-  #tabs { display:flex; gap:4px; }
-  #tabs button { flex:1; border:none; border-radius:10px; padding:8px 2px; font-size:11.5px;
+  #nav { position:fixed; left:0; right:0; bottom:0; z-index:25; height:var(--nav-h);
+    display:flex; background:rgba(15,15,24,.96); border-top:1px solid #ffffff10; padding-bottom:env(safe-area-inset-bottom); }
+  #nav button { flex:1; border:none; background:transparent; color:var(--muted); font-size:10.5px;
+    display:flex; flex-direction:column; align-items:center; gap:2px; padding-top:7px; transition:color .2s; }
+  #nav button .ico { font-size:20px; line-height:1; transition:transform .2s; }
+  #nav button.on { color:var(--text); }
+  #nav button.on .ico { transform:translateY(-2px) scale(1.12); }
+
+  #vista-chat .fila-input { padding-bottom:calc(var(--nav-h) + 8px); }
+  #vista-chat .zona-msgs { padding-bottom:4px; }
+
+  .contenido { flex:1; overflow-y:auto; padding:4px 16px calc(var(--nav-h) + 16px); }
+  .grid-juegos { display:grid; grid-template-columns:1fr 1fr; gap:12px; }
+  .tarjeta-juego { background:var(--card); border:1px solid #ffffff10; border-radius:20px;
+    padding:20px 14px 16px; text-align:left; color:var(--text); transition:transform .15s; position:relative; overflow:hidden; }
+  .tarjeta-juego:active { transform:scale(.96); }
+  .tarjeta-juego .emo { font-size:34px; }
+  .tarjeta-juego .nombre { font-weight:700; font-size:15px; margin-top:10px; }
+  .tarjeta-juego .desc { font-size:11.5px; color:var(--muted); margin-top:3px; line-height:1.4; }
+  .tarjeta-juego::after { content:''; position:absolute; top:-30px; right:-30px; width:90px; height:90px;
+    border-radius:50%; background:radial-gradient(circle,#8b7cff26,transparent 70%); }
+
+  #tabs { display:flex; gap:4px; padding:0 16px 8px; overflow-x:auto; scrollbar-width:none; }
+  #tabs::-webkit-scrollbar { display:none; }
+  #tabs button { flex-shrink:0; border:none; border-radius:12px; padding:9px 14px; font-size:12.5px;
     background:var(--card); color:var(--muted); transition:background .15s; }
   #tabs button.on { background:linear-gradient(135deg,var(--accent),var(--accent-2)); color:#fff; }
-  .panel { display:none; flex-direction:column; gap:9px; overflow-y:auto; flex:1; min-height:0; }
+  .panel { display:none; flex-direction:column; gap:9px; }
   .panel.on { display:flex; }
-  .panel h3 { font-size:12px; color:var(--accent); text-transform:uppercase; letter-spacing:.6px; margin-top:4px; }
+  .panel h3 { font-size:12px; color:var(--accent); text-transform:uppercase; letter-spacing:.6px; margin-top:6px; }
   .nota { font-size:12px; color:var(--muted); }
   .model { background:var(--card); border:1px solid #ffffff10; border-radius:12px; padding:11px;
     display:flex; flex-direction:column; gap:7px; font-size:13px; }
   .model .fila { display:flex; align-items:center; justify-content:space-between; gap:6px; }
   .model .nombre { font-weight:600; }
   .model .roles { color:var(--muted); font-size:11px; }
-  .mini { border:none; border-radius:9px; padding:7px 11px; font-size:12px;
+  .mini { border:none; border-radius:9px; padding:8px 12px; font-size:12.5px;
     background:linear-gradient(135deg,var(--accent),var(--accent-2)); color:#fff; }
   .mini.off { background:var(--card-2); }
   .mini.del { background:var(--danger); }
   #importar, #fondo-img { display:none; }
-  .importa-label { background:var(--card-2); color:var(--text); border-radius:10px; padding:10px 12px;
+  .importa-label { background:var(--card-2); color:var(--text); border-radius:10px; padding:11px 12px;
     font-size:13px; text-align:center; cursor:pointer; border:1px dashed #ffffff30; }
   #anim-grid { display:grid; grid-template-columns:repeat(3,1fr); gap:6px; }
   #anim-grid .mini { padding:10px 4px; }
   .fila-slider { display:flex; justify-content:space-between; font-size:12.5px; margin-top:2px; }
   select { background:var(--card); color:var(--text); border:1px solid #ffffff18;
-    border-radius:8px; padding:7px; font-size:13px; }
+    border-radius:8px; padding:8px; font-size:13px; }
   #fondos { display:grid; grid-template-columns:repeat(3,1fr); gap:6px; }
   #fondos button { height:54px; border:2px solid transparent; border-radius:12px; color:#fff; font-size:11px;
     text-shadow:0 1px 3px #000c; }
   #fondos button.sel { border-color:var(--accent); }
   #diag { background:var(--card); border-radius:12px; padding:10px; font-family:monospace;
     font-size:11px; line-height:1.6; overflow-y:auto; white-space:pre-wrap;
-    color:#b8b8cc; max-height:100%; }
-  #juego-overlay { position:fixed; inset:0; z-index:20; background:var(--bg); display:none;
-    flex-direction:column; }
-  #juego-overlay.open { display:flex; }
-  #juego-barra { display:flex; justify-content:space-between; align-items:center; padding:10px 14px; }
-  #juego-barra button { background:var(--card-2); color:var(--text); border:none; border-radius:10px;
-    padding:9px 16px; font-size:13px; }
-  #juego-frame { flex:1; border:none; width:100%; }
+    color:#b8b8cc; max-height:46vh; }
+  input[type=range] { accent-color:var(--accent); }
+
+  #juego-frame { flex:1; border:none; width:100%; background:#0b0b14; }
+  #juego-chat { border-top:1px solid #ffffff10; background:#101019; display:flex; flex-direction:column;
+    max-height:38vh; min-height:0; }
+  #juego-chat .zona-msgs { flex:1; min-height:0; padding:6px 12px; }
+  #juego-chat .fila-input { padding:6px 10px 8px; }
+  #juego-chat .btn { width:40px; height:40px; font-size:15px; }
+  #juego-chat .fila-input input { padding:10px 14px; font-size:14px; }
+  #juego-ia-pill { font-size:11px; color:var(--accent); }
+
+  #toast { position:fixed; left:50%; bottom:calc(var(--nav-h) + 18px); transform:translateX(-50%) translateY(20px);
+    background:var(--panel-2); border:1px solid #ffffff18; color:var(--text); font-size:13px;
+    padding:10px 18px; border-radius:14px; z-index:60; opacity:0; transition:.25s; pointer-events:none;
+    max-width:86vw; text-align:center; }
+  #toast.on { opacity:1; transform:translateX(-50%); }
 </style>
 <script>
 (function () {
@@ -153,88 +188,150 @@
 <body>
 <div id="fondo"></div>
 <div id="canvas-wrap"></div>
-<div id="status"><span class="dot"></span><span id="status-text">iniciando…</span></div>
-<button id="settings-btn">⚙</button>
-<div id="settings">
-  <div id="tabs">
-    <button data-tab="modelos" class="on">Modelos</button>
-    <button data-tab="voz">Voz</button>
-    <button data-tab="anim">Anim</button>
-    <button data-tab="fondo">Fondo</button>
-    <button data-tab="juegos">Juegos</button>
-    <button data-tab="diag">Diag</button>
-  </div>
 
-  <div class="panel on" id="tab-modelos">
-    <h3>Modelos</h3>
-    <div id="lista-modelos"></div>
-    <label class="importa-label" for="importar">＋ Importar modelo (.gguf)</label>
-    <input type="file" id="importar" accept=".gguf">
-    <h3>Motor</h3>
-    <button class="mini" id="recargar-motor" style="align-self:flex-start">↻ Cargar modelo activo</button>
-    <div class="nota" id="reglas-info"></div>
-  </div>
-
-  <div class="panel" id="tab-voz">
-    <div style="display:flex;align-items:center;justify-content:space-between;font-size:13.5px;">
-      <span>Respuestas habladas</span>
-      <button class="btn off" id="tts-btn" style="width:40px;height:40px;font-size:15px;">🔊</button>
+<!-- VISTA CHAT -->
+<div class="vista on" id="vista-chat">
+  <div class="topbar">
+    <div>
+      <div class="titulo">Aria</div>
+      <div class="sub">tu compañera local</div>
     </div>
-    <h3>Voces</h3>
-    <select id="voz-select" style="width:100%;"></select>
-    <div class="fila-slider"><span>Velocidad</span><span id="voz-rate-v">1.0</span></div>
-    <input type="range" id="voz-rate" min="0.5" max="1.5" step="0.1" value="1" style="width:100%;">
-    <div class="fila-slider"><span>Tono</span><span id="voz-pitch-v">1.0</span></div>
-    <input type="range" id="voz-pitch" min="0.5" max="1.5" step="0.1" value="1" style="width:100%;">
+    <div class="espacio"></div>
+    <div class="pill" id="status"><span class="dot"></span><span id="status-text">iniciando…</span></div>
   </div>
-
-  <div class="panel" id="tab-anim">
-    <h3>Gestos</h3>
-    <div class="nota">Toca para probar. La IA también los usa según su emoción.</div>
-    <div id="anim-grid"></div>
-  </div>
-
-  <div class="panel" id="tab-fondo">
-    <h3>Fondo del avatar</h3>
-    <div id="fondos"></div>
-    <label class="importa-label" for="fondo-img">🖼 Cargar imagen propia…</label>
-    <input type="file" id="fondo-img" accept="image/*">
-    <button class="mini off" id="fondo-borrar" style="align-self:flex-start">✕ Quitar imagen</button>
-  </div>
-
-  <div class="panel" id="tab-juegos">
-    <h3>Minijuegos</h3>
-    <button class="mini" data-juego="pong">🏓 Pong</button>
-    <button class="mini" data-juego="ajedrez">♟ Ajedrez</button>
-    <button class="mini" data-juego="poker">🂡 Poker</button>
-    <button class="mini" data-juego="ludo">🎲 Ludo</button>
-  </div>
-
-  <div class="panel" id="tab-diag">
-    <h3>Diagnóstico</h3>
-    <div class="nota">Estado real del puente y del motor. Si algo falla, esto es lo que hay que copiar.</div>
-    <button class="mini" id="diag-refrescar" style="align-self:flex-start">↻ Refrescar</button>
-    <div id="diag">…</div>
-  </div>
-</div>
-<div id="hint"><div class="spinner"></div>Cargando avatar…</div>
-<div id="chat">
-  <div id="messages"></div>
-  <div id="escribiendo"><i></i><i></i><i></i></div>
-  <div id="input-row">
+  <div class="zona-msgs" id="messages"></div>
+  <div class="escribiendo" id="escribiendo"><i></i><i></i><i></i></div>
+  <div class="fila-input">
     <button class="btn off" id="mic">🎙</button>
     <input id="input" placeholder="Escribe algo…" autocomplete="off">
     <button class="btn" id="send">➤</button>
   </div>
 </div>
-<div id="juego-overlay">
-  <div id="juego-barra">
-    <span id="juego-titulo" style="font-size:14px"></span>
-    <button id="juego-cerrar">✕ Cerrar</button>
+
+<!-- VISTA JUEGOS -->
+<div class="vista" id="vista-juegos">
+  <div class="topbar">
+    <div>
+      <div class="titulo">Jugar con Aria</div>
+      <div class="sub">ella reacciona a tus jugadas y conversa mientras juegan</div>
+    </div>
   </div>
-  <iframe id="juego-frame"></iframe>
+  <div class="contenido">
+    <div class="grid-juegos">
+      <button class="tarjeta-juego" data-juego="pong">
+        <div class="emo">🏓</div><div class="nombre">Pong</div>
+        <div class="desc">Vertical, con power-ups. Aria defiende su arco.</div>
+      </button>
+      <button class="tarjeta-juego" data-juego="ajedrez">
+        <div class="emo">♟️</div><div class="nombre">Ajedrez</div>
+        <div class="desc">Motor lozza. Ella comenta cada jugada.</div>
+      </button>
+      <button class="tarjeta-juego" data-juego="poker">
+        <div class="emo">🃏</div><div class="nombre">Poker</div>
+        <div class="desc">5 cartas con apuestas. Te leerá la cara… o no.</div>
+      </button>
+      <button class="tarjeta-juego" data-juego="ludo">
+        <div class="emo">🎲</div><div class="nombre">Ludo</div>
+        <div class="desc">Tú contra ella. Que gane el mejor dado.</div>
+      </button>
+    </div>
+  </div>
 </div>
 
+<!-- VISTA JUEGO EN CURSO -->
+<div class="vista" id="vista-juego">
+  <div class="topbar">
+    <button class="btn-icono" id="juego-volver">←</button>
+    <div>
+      <div class="titulo" id="juego-titulo">Juego</div>
+      <div class="sub" id="juego-ia-pill">Aria está jugando contigo — escríbele abajo</div>
+    </div>
+    <div class="espacio"></div>
+    <button class="btn-icono" id="juego-chat-toggle">💬</button>
+  </div>
+  <iframe id="juego-frame"></iframe>
+  <div id="juego-chat">
+    <div class="zona-msgs" id="mensajes-juego"></div>
+    <div class="escribiendo" id="escribiendo-juego"><i></i><i></i><i></i></div>
+    <div class="fila-input">
+      <button class="btn off" id="mic-juego">🎙</button>
+      <input id="input-juego" placeholder="Dile algo a Aria…" autocomplete="off">
+      <button class="btn" id="send-juego">➤</button>
+    </div>
+  </div>
+</div>
+
+<!-- VISTA AJUSTES -->
+<div class="vista" id="vista-ajustes">
+  <div class="topbar">
+    <div><div class="titulo">Ajustes</div></div>
+    <div class="espacio"></div>
+    <div class="pill" id="status-ajustes"><span class="dot"></span><span id="status-text-ajustes">—</span></div>
+  </div>
+  <div id="tabs">
+    <button data-tab="modelos" class="on">Modelos</button>
+    <button data-tab="voz">Voz</button>
+    <button data-tab="anim">Anim</button>
+    <button data-tab="fondo">Fondo</button>
+    <button data-tab="diag">Diag</button>
+  </div>
+  <div class="contenido" id="contenido-ajustes">
+
+    <div class="panel on" id="tab-modelos">
+      <h3>Modelos</h3>
+      <div id="lista-modelos"></div>
+      <label class="importa-label" for="importar">＋ Importar modelo (.gguf)</label>
+      <input type="file" id="importar" accept=".gguf">
+      <h3>Motor</h3>
+      <button class="mini" id="recargar-motor" style="align-self:flex-start">↻ Cargar modelo activo</button>
+      <div class="nota">Emociones → gestos automáticos activos.</div>
+    </div>
+
+    <div class="panel" id="tab-voz">
+      <div style="display:flex;align-items:center;justify-content:space-between;font-size:13.5px;">
+        <span>Respuestas habladas</span>
+        <button class="btn off" id="tts-btn" style="width:40px;height:40px;font-size:15px;">🔊</button>
+      </div>
+      <h3>Voces</h3>
+      <select id="voz-select" style="width:100%;"></select>
+      <div class="fila-slider"><span>Velocidad</span><span id="voz-rate-v">1.0</span></div>
+      <input type="range" id="voz-rate" min="0.5" max="1.5" step="0.1" value="1" style="width:100%;">
+      <div class="fila-slider"><span>Tono</span><span id="voz-pitch-v">1.0</span></div>
+      <input type="range" id="voz-pitch" min="0.5" max="1.5" step="0.1" value="1" style="width:100%;">
+    </div>
+
+    <div class="panel" id="tab-anim">
+      <h3>Gestos</h3>
+      <div class="nota">Toca para probar. La IA también los usa según su emoción y durante los juegos.</div>
+      <div id="anim-grid"></div>
+    </div>
+
+    <div class="panel" id="tab-fondo">
+      <h3>Fondo del avatar</h3>
+      <div id="fondos"></div>
+      <label class="importa-label" for="fondo-img">🖼 Cargar imagen propia…</label>
+      <input type="file" id="fondo-img" accept="image/*">
+      <button class="mini off" id="fondo-borrar" style="align-self:flex-start">✕ Quitar imagen</button>
+    </div>
+
+    <div class="panel" id="tab-diag">
+      <h3>Diagnóstico</h3>
+      <div class="nota">Estado real del puente y del motor. Si algo falla, esto es lo que hay que copiar.</div>
+      <button class="mini" id="diag-refrescar" style="align-self:flex-start">↻ Refrescar</button>
+      <div id="diag">…</div>
+    </div>
+
+  </div>
+</div>
+
+<div id="nav">
+  <button data-vista="chat" class="on"><span class="ico">💬</span>Chat</button>
+  <button data-vista="juegos"><span class="ico">🎮</span>Jugar</button>
+  <button data-vista="ajustes"><span class="ico">⚙️</span>Ajustes</button>
+</div>
+
+<div id="hint"><div class="spinner"></div>Cargando avatar…</div>
+<div id="toast"></div>
 <script type="module">
 import * as THREE from 'three';
 import { GLTFLoader } from './lib/loaders/GLTFLoader.js';
@@ -263,7 +360,7 @@ const ANIMS = [
   { id:'thinking',   file:'thinking.vrma',   label:'Pensando' },
 ];
 
-const SYSTEM_PROMPT = `Eres una IA con avatar que vive en el teléfono del usuario. Responde SIEMPRE empezando con una etiqueta de emoción con este formato exacto: [emoción: happy|sad|angry|relaxed|surprised|neutral]. Después responde en español, conciso y cálido.`;
+const SYSTEM_PROMPT = `Eres Aria, una IA con avatar que vive en el teléfono del usuario. Responde SIEMPRE empezando con una etiqueta de emoción con este formato exacto: [emoción: happy|sad|angry|relaxed|surprised|neutral]. Después responde en español, conciso y cálido.`;
 
 const tieneBridge = typeof Android !== 'undefined';
 const $ = (id) => document.getElementById(id);
@@ -420,23 +517,31 @@ renderer.setAnimationLoop(() => {
   renderer.render(scene, camera);
 });
 
+/* utilidades UI */
 function escapeHtml(s) {
   return s.replace(/[&<>"']/g, (c) => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 }
-function addMsg(role, html, claseExtra) {
+function addMsgEn(cont, role, html, claseExtra) {
   const div = document.createElement('div');
   div.className = 'msg ' + (role === 'user' ? 'user' : 'bot') + (claseExtra ? ' ' + claseExtra : '');
   div.innerHTML = html;
-  $('messages').appendChild(div);
-  $('messages').scrollTop = $('messages').scrollHeight;
+  cont.appendChild(div);
+  cont.scrollTop = cont.scrollHeight;
   return div;
 }
-async function typeText(div, text) {
+function toast(texto, ms = 2400) {
+  const t = $('toast');
+  t.textContent = texto;
+  t.classList.add('on');
+  clearTimeout(t.__timer);
+  t.__timer = setTimeout(() => t.classList.remove('on'), ms);
+}
+async function typeTextEn(cont, div, text) {
   const step = Math.max(1, Math.round(text.length / 120));
   for (let i = 0; i < text.length; i += step) {
     div.textContent = text.slice(0, i + step);
     if (!ttsActive) mouthOpen = 0.12 + Math.abs(Math.sin(performance.now() / 70)) * 0.25;
-    $('messages').scrollTop = $('messages').scrollHeight;
+    cont.scrollTop = cont.scrollHeight;
     await new Promise(r => setTimeout(r, 24));
   }
   div.textContent = text;
@@ -471,12 +576,36 @@ function speak(text) {
   speechSynthesis.speak(u);
 }
 
-function setStatus(text, modo) {
-  $('status-text').textContent = text;
-  $('status').classList.toggle('ok', modo === 'ok');
-  $('status').classList.toggle('err', modo === 'err');
+/* navegación entre vistas */
+const ORDEN_VISTAS = ['chat', 'juegos', 'ajustes'];
+let vistaActual = 'chat';
+function irVista(nombre) {
+  if (nombre === vistaActual) return;
+  const actual = $('vista-' + vistaActual);
+  const nueva = $('vista-' + nombre);
+  const va = ORDEN_VISTAS.indexOf(nombre), vb = ORDEN_VISTAS.indexOf(vistaActual);
+  nueva.classList.toggle('atras', va < vb);
+  nueva.classList.add('on');
+  actual.classList.remove('on');
+  actual.classList.toggle('atras', va > vb);
+  vistaActual = nombre;
+  document.querySelectorAll('#nav button').forEach((b) =>
+    b.classList.toggle('on', b.dataset.vista === nombre));
+  if (nombre === 'ajustes') { renderModelos(); refrescarEstado(); renderVoz(); }
 }
-const STATUS_TXT = { listo: ['motor listo', 'ok'], sin_modelo: ['sin modelo — importa uno en ⚙', 'err'],
+document.querySelectorAll('#nav button').forEach((b) =>
+  b.addEventListener('click', () => irVista(b.dataset.vista)));
+window.__vistas = { ir: irVista, actual: () => vistaActual };
+
+/* estado del motor */
+function setStatus(text, modo) {
+  for (const [txt, pill] of [['status-text', 'status'], ['status-text-ajustes', 'status-ajustes']]) {
+    const el = $(txt), p = $(pill);
+    if (el) el.textContent = text;
+    if (p) { p.classList.toggle('ok', modo === 'ok'); p.classList.toggle('err', modo === 'err'); }
+  }
+}
+const STATUS_TXT = { listo: ['motor listo', 'ok'], sin_modelo: ['sin modelo — importa uno en ⚙️', 'err'],
   modelo_pendiente: ['modelo cargando…', ''], generando: ['escribiendo…', 'ok'], error: ['error de motor', 'err'] };
 
 function refrescarEstado() {
@@ -489,10 +618,22 @@ window.onEngineStatus = (estado) => {
   const [txt, modo] = STATUS_TXT[estado] || [estado, ''];
   setStatus(txt, modo);
 };
-
+/* chat: dos contextos (principal y juego) */
 const pending = {};
 let reqId = 0;
 let streaming = null;
+
+const ctxPrincipal = {
+  messages: $('messages'), escribiendo: $('escribiendo'),
+  input: $('input'), send: $('send'), mic: $('mic'),
+  historial: history, esJuego: false, juego: null,
+};
+const ctxJuego = {
+  messages: $('mensajes-juego'), escribiendo: $('escribiendo-juego'),
+  input: $('input-juego'), send: $('send-juego'), mic: $('mic-juego'),
+  historial: [], esJuego: true, juego: null, resumen: '',
+};
+let ctxActivo = ctxPrincipal;
 
 function bridgeChat(id, messages, maxTokens, temperature) {
   Android.chat(id, JSON.stringify(messages), maxTokens, temperature);
@@ -510,40 +651,44 @@ window.onChatToken = (json) => {
   if (emo) visible = visible.replace(emo[0], '');
   streaming.div.textContent = visible;
   if (!ttsActive) mouthOpen = 0.15 + Math.abs(Math.sin(performance.now() / 80)) * 0.3;
-  $('messages').scrollTop = $('messages').scrollHeight;
+  streaming.cont.scrollTop = streaming.cont.scrollHeight;
 };
 
 let busy = false;
-async function send() {
+async function sendCtx(ctx) {
   if (busy) {
     if (tieneBridge) Android.cancelarChat();
     return;
   }
-  if (!tieneBridge) { addMsg('bot', '⚠️ La app no está conectada al motor nativo.', 'error'); return; }
-  const text = $('input').value.trim();
+  if (!tieneBridge) {
+    addMsgEn(ctx.messages, 'bot', '⚠️ La app no está conectada al motor nativo.', 'error');
+    return;
+  }
+  const text = ctx.input.value.trim();
   if (!text) return;
-  $('input').value = '';
-  addMsg('user', escapeHtml(text));
-  history.push({ role: 'user', content: text });
-  busy = true;
-  $('send').textContent = '✕';
-  $('send').classList.add('generando');
-  $('escribiendo').classList.add('on');
-  const div = addMsg('bot', '');
+  ctx.input.value = '';
+  addMsgEn(ctx.messages, 'user', escapeHtml(text));
+  ctx.historial.push({ role: 'user', content: text });
+  busy = true; ctxActivo = ctx;
+  ctx.send.textContent = '✕';
+  ctx.send.classList.add('generando');
+  ctx.escribiendo.classList.add('on');
+  const div = addMsgEn(ctx.messages, 'bot', '');
   reproducirAnim('thinking');
   const idPromesa = 'r' + (++reqId);
-  streaming = { id: idPromesa, div, acumulado: '' };
+  streaming = { id: idPromesa, div, acumulado: '', cont: ctx.messages };
 
   const finalizar = () => {
-    busy = false;
-    streaming = null;
-    $('send').textContent = '➤';
-    $('send').classList.remove('generando');
-    $('escribiendo').classList.remove('on');
+    busy = false; streaming = null;
+    for (const c of [ctxPrincipal, ctxJuego]) {
+      c.send.textContent = '➤';
+      c.send.classList.remove('generando');
+      c.escribiendo.classList.remove('on');
+    }
     refrescarEstado();
   };
   const resolver = (resp) => {
-    $('escribiendo').classList.remove('on');
+    ctx.escribiendo.classList.remove('on');
     if (resp.error) {
       div.classList.add('error');
       div.textContent = '⚠️ ' + resp.error;
@@ -553,10 +698,10 @@ async function send() {
       if (emo) { setEmotion(emo[1]); content = content.replace(emo[0], '').trim(); }
       const act = content.match(/\[acci[oó]n:\s*([a-záéíóúñ]+)\s*\]/i);
       if (act) content = content.replace(act[0], '').trim();
-      history.push({ role: 'assistant', content });
+      ctx.historial.push({ role: 'assistant', content });
       div.textContent = '';
       speak(content);
-      typeText(div, content);
+      typeTextEn(ctx.messages, div, content);
     }
     finalizar();
   };
@@ -565,11 +710,139 @@ async function send() {
   const fecha = new Date().toLocaleDateString('es-ES',
     { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric',
       hour: '2-digit', minute: '2-digit' });
-  const messages = [{ role: 'system', content: SYSTEM_PROMPT + ' Hoy es ' + fecha + '.' },
-                    ...history.slice(-12)];
+  let system = SYSTEM_PROMPT + ' Hoy es ' + fecha + '.';
+  if (ctx.esJuego) {
+    system += ` Están jugando una partida de ${JUEGOS_NOMBRES[ctx.juego] || ctx.juego} juntos. ${ctx.resumen} Reacciona a la partida y a lo que diga el usuario, con frases cortas y con personalidad.`;
+  }
+  const messages = [{ role: 'system', content: system },
+                    ...ctx.historial.slice(-12)];
   bridgeChat(idPromesa, messages, 256, 0.7);
 }
 
+$('send').addEventListener('click', () => sendCtx(ctxPrincipal));
+$('input').addEventListener('keydown', (e) => { if (e.key === 'Enter' && !busy) sendCtx(ctxPrincipal); });
+$('send-juego').addEventListener('click', () => sendCtx(ctxJuego));
+$('input-juego').addEventListener('keydown', (e) => { if (e.key === 'Enter' && !busy) sendCtx(ctxJuego); });
+
+/* comentarios de la IA generados por el LLM (juegos) */
+function comentarJuego(promptUser) {
+  if (!tieneBridge || busy) return;
+  const idPromesa = 'r' + (++reqId);
+  const cont = ctxJuego.messages;
+  const div = addMsgEn(cont, 'bot', '');
+  const fecha = new Date().toLocaleDateString('es-ES',
+    { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
+  const system = SYSTEM_PROMPT + ' Hoy es ' + fecha + `. Están jugando una partida de ${JUEGOS_NOMBRES[ctxJuego.juego] || ctxJuego.juego} juntos. ${ctxJuego.resumen} Haz UN comentario muy corto (máx 12 palabras) y con personalidad sobre la situación. No preguntes nada.`;
+  pending[idPromesa] = (resp) => {
+    if (resp.error) { div.remove(); return; }
+    let content = resp.content || '';
+    const emo = content.match(/\[emoci[oó]n:\s*([a-záéíóúñ]+)\s*\]/i);
+    if (emo) { setEmotion(emo[1]); content = content.replace(emo[0], '').trim(); }
+    content = content.replace(/\[acci[oó]n:\s*[a-záéíóúñ]+\s*\]/gi, '').trim();
+    if (!content) { div.remove(); return; }
+    ctxJuego.historial.push({ role: 'user', content: promptUser });
+    ctxJuego.historial.push({ role: 'assistant', content });
+    speak(content);
+    typeTextEn(cont, div, content);
+  };
+  bridgeChat(idPromesa,
+    [{ role: 'system', content: system },
+     { role: 'user', content: promptUser }], 80, 0.9);
+}
+
+/* juegos: eventos desde los iframes */
+const JUEGOS_NOMBRES = { pong:'Pong', ajedrez:'Ajedrez', poker:'Poker', ludo:'Ludo' };
+const REACCIONES = {
+  pong: {
+    inicio:    { emo:'happy', gesto:'goodbye',  frases:['¡Que empiece la partida!','Vamos a jugar'] },
+    punto_tu:  { emo:'sad', gesto:'surprised', frases:['¡Buena!','Ah, esa se me escapó'] },
+    punto_ia:  { emo:'happy', gesto:'clapping', frases:['¡Punto para mí!','Demasiado fácil','Jeje'] },
+    powerup:   { emo:'surprised', gesto:'surprised', frases:['¡Un power-up!','Ojo con eso'] },
+    ganaste:   { emo:'happy', gesto:'jump', frases:['¡Ganaste! Bien jugado'], llm:'El usuario acaba de GANAR al Pong. Felicítalo con gracia.' },
+    perdiste:  { emo:'happy', gesto:'clapping', frases:['Gané yo, jeje'], llm:'El usuario acaba de PERDER en el Pong. Preséntate triunfante pero simpática.' },
+  },
+  ajedrez: {
+    inicio:    { emo:'neutral', gesto:'thinking', frases:['Piensa bien tu apertura','Buena suerte'] },
+    captura_tu: { emo:'surprised', gesto:'surprised', frases:['¡Mi pieza!','Eso no me gustó'] },
+    captura_ia: { emo:'happy', gesto:'clapping', frases:['Gracias por la pieza','Jeje, mía'] },
+    jaque:     { emo:'surprised', gesto:'surprised', frases:['¡Jaque!','Cuidado con tu rey'] },
+    ganaste:   { emo:'sad', gesto:'sad', frases:['Mate… bien jugado'], llm:'El usuario acaba de GANAR al ajedrez. Felicítalo con gracia.' },
+    perdiste:  { emo:'happy', gesto:'clapping', frases:['¡Jaque mate!'], llm:'El usuario acaba de PERDER por mate en el ajedrez. Celebra con estilo.' },
+  },
+  poker: {
+    inicio:    { emo:'neutral', gesto:'lookaround', frases:['Sin decirme tus cartas, ¿eh?','Suerte en la mano'] },
+    sube_tu:   { emo:'surprised', gesto:'surprised', frases:['¿Subiendo, eh?','Valiente'] },
+    sube_ia:   { emo:'happy', gesto:'lookaround', frases:['Te subo yo','¿Igualas?'] },
+    ganaste:   { emo:'sad', gesto:'sad', frases:['Toma, tus fichas'], llm:'El usuario acaba de GANAR una mano de poker. Reconócelo.' },
+    perdiste:  { emo:'happy', gesto:'clapping', frases:['¡Las fichas son mías!'], llm:'El usuario acaba de PERDER una mano de poker. Presume con simpatía.' },
+  },
+  ludo: {
+    inicio:    { emo:'happy', gesto:'goodbye', frases:['¡A ver quién llega primero!'] },
+    captura_tu: { emo:'sad', gesto:'sad', frases:['¡Mi ficha!','Volveré por ti'] },
+    captura_ia: { emo:'surprised', gesto:'surprised', frases:['¡Ay, mi ficha!','No te lo perdonaré'] },
+    seis:      { emo:'happy', gesto:'jump', frases:['¡Seis!','Qué suerte la tuya'] },
+    ganaste:   { emo:'sad', gesto:'sad', frases:['Ganaste… ¡revancha!'], llm:'El usuario acaba de GANAR al ludo. Acepta la derrota con gracia.' },
+    perdiste:  { emo:'happy', gesto:'clapping', frases:['¡Llegué primero!'], llm:'El usuario acaba de PERDER al ludo. Celebra sin ser pesada.' },
+  },
+};
+let ultimoEvento = 0;
+let nEventosJuego = 0;
+window.addEventListener('message', (e) => {
+  nEventosJuego++;
+  const d = e.data;
+  if (!d || !d.juego) return;
+  if (d.clave === 'estado') { ctxJuego.resumen = d.resumen || ''; return; }
+  const r = (REACCIONES[d.juego] || {})[d.clave];
+  if (!r) return;
+  const ahora = Date.now();
+  const throttle = ahora - ultimoEvento < 1800;
+  if (!throttle) ultimoEvento = ahora;
+  if (r.emo) setEmotion(r.emo);
+  if (r.gesto && !throttle) reproducirAnim(r.gesto);
+  const importante = d.clave === 'ganaste' || d.clave === 'perdiste';
+  const conLlm = r.llm && tieneBridge && !busy && (importante || (!throttle && Math.random() < 0.45));
+  if (!conLlm && r.frases && !throttle) {
+    const frase = r.frases[Math.floor(Math.random() * r.frases.length)];
+    addMsgEn(ctxJuego.messages, 'bot', escapeHtml(frase));
+    speak(frase);
+  } else if (conLlm && r.llm) {
+    comentarJuego(r.llm + ' ' + (d.resumen || ''));
+  }
+});
+
+/* abrir/cerrar juego */
+function abrirJuego(id) {
+  if (!JUEGOS_NOMBRES[id]) return;
+  ctxJuego.juego = id;
+  ctxJuego.historial = [];
+  ctxJuego.resumen = '';
+  $('mensajes-juego').innerHTML = '';
+  $('juego-titulo').textContent = JUEGOS_NOMBRES[id];
+  $('juego-frame').src = './juegos/' + id + '.html';
+  $('vista-juego').classList.add('on');
+  $('vista-juego').classList.remove('atras');
+  setTimeout(() => addMsgEn(ctxJuego.messages, 'evento',
+    'Aria juega contigo: escríbele o espera sus reacciones'), 300);
+}
+function cerrarJuego() {
+  $('vista-juego').classList.add('atras');
+  $('vista-juego').classList.remove('on');
+  setTimeout(() => { $('juego-frame').src = 'about:blank'; }, 300);
+  ctxJuego.juego = null;
+}
+window.__juegos = {
+  abrir: abrirJuego, cerrar: cerrarJuego,
+  abierto: () => $('vista-juego').classList.contains('on'),
+  eventos: () => nEventosJuego,
+};
+document.querySelectorAll('.tarjeta-juego').forEach((b) =>
+  b.addEventListener('click', () => abrirJuego(b.dataset.juego)));
+$('juego-volver').addEventListener('click', cerrarJuego);
+$('juego-chat-toggle').addEventListener('click', () => {
+  const c = $('juego-chat');
+  c.style.display = c.style.display === 'none' ? 'flex' : 'none';
+});
+/* modelos */
 function renderModelos() {
   if (!tieneBridge) return;
   const lista = $('lista-modelos');
@@ -603,6 +876,7 @@ function renderModelos() {
 }
 window.onModelImported = (ok) => { renderModelos(); refrescarEstado(); };
 
+/* pestañas de ajustes */
 document.querySelectorAll('#tabs button').forEach((b) => {
   b.addEventListener('click', () => {
     document.querySelectorAll('#tabs button').forEach((x) => x.classList.toggle('on', x === b));
@@ -637,6 +911,7 @@ function renderAnimGrid() {
 }
 renderAnimGrid();
 
+/* fondos (imagen guardada en el lado nativo) */
 const FONDOS = [
   { id:'grad1', label:'Nebulosa', css:'radial-gradient(120% 90% at 50% 0%, #221a4a 0%, #0b0b14 60%, #141024 100%)' },
   { id:'grad2', label:'Aurora', css:'linear-gradient(135deg,#0f3d2e 0%,#0e0e16 60%,#123a4a 100%)' },
@@ -646,14 +921,15 @@ const FONDOS = [
   { id:'grad6', label:'Liso', css:'#14141e' },
 ];
 function aplicarFondo() {
-  const custom = localStorage.getItem('fondoImg');
+  const custom = localStorage.getItem('fondoUrl');
   const f = $('fondo');
-  if (custom) { f.style.background = 'url(' + custom + ') center/cover no-repeat'; return; }
+  if (custom) {
+    f.style.background = '#141024 url("' + custom + '") center / cover no-repeat fixed';
+    return;
+  }
   const id = localStorage.getItem('fondo') || 'grad1';
   const def = FONDOS.find((x) => x.id === id) || FONDOS[0];
   f.style.background = def.css;
-  f.style.backgroundSize = 'cover';
-  f.style.backgroundPosition = 'center';
 }
 function renderFondos() {
   const cont = $('fondos');
@@ -662,51 +938,63 @@ function renderFondos() {
     const b = document.createElement('button');
     b.textContent = def.label;
     b.style.background = def.css;
-    b.classList.toggle('sel', (localStorage.getItem('fondo') || 'grad1') === def.id && !localStorage.getItem('fondoImg'));
-    b.onclick = () => { localStorage.removeItem('fondoImg'); localStorage.setItem('fondo', def.id); aplicarFondo(); renderFondos(); };
+    b.classList.toggle('sel', (localStorage.getItem('fondo') || 'grad1') === def.id && !localStorage.getItem('fondoUrl'));
+    b.onclick = () => {
+      localStorage.removeItem('fondoUrl');
+      if (tieneBridge) Android.quitarFondo();
+      localStorage.setItem('fondo', def.id);
+      aplicarFondo(); renderFondos();
+    };
     cont.appendChild(b);
   }
 }
-aplicarFondo();
-renderFondos();
-$('fondo-img').addEventListener('change', () => {
+function reescalarImagen(file, maxLado) {
+  return new Promise((resolve, reject) => {
+    const r = new FileReader();
+    r.onerror = reject;
+    r.onload = () => {
+      const img = new Image();
+      img.onerror = reject;
+      img.onload = () => {
+        const escala = Math.min(1, maxLado / Math.max(img.width, img.height));
+        const cv = document.createElement('canvas');
+        cv.width = Math.round(img.width * escala);
+        cv.height = Math.round(img.height * escala);
+        cv.getContext('2d').drawImage(img, 0, 0, cv.width, cv.height);
+        resolve(cv.toDataURL('image/jpeg', 0.82));
+      };
+      img.src = r.result;
+    };
+    r.readAsDataURL(file);
+  });
+}
+$('fondo-img').addEventListener('change', async () => {
   const file = $('fondo-img').files[0];
   if (!file) return;
-  const r = new FileReader();
-  r.onload = () => {
-    try {
-      localStorage.setItem('fondoImg', r.result);
-      aplicarFondo(); renderFondos();
-    } catch (e) { alert('La imagen es muy grande para guardarla'); }
-  };
-  r.readAsDataURL(file);
+  try {
+    const dataUrl = await reescalarImagen(file, 1080);
+    if (tieneBridge) {
+      const url = Android.guardarFondo(dataUrl);
+      if (url) {
+        localStorage.setItem('fondoUrl', url);
+        toast('Fondo guardado ✓');
+      } else { toast('No se pudo guardar el fondo'); return; }
+    } else {
+      localStorage.setItem('fondoUrl', dataUrl);
+    }
+    localStorage.setItem('fondo', 'custom');
+    aplicarFondo(); renderFondos();
+  } catch (e) { toast('No se pudo procesar la imagen'); }
 });
 $('fondo-borrar').addEventListener('click', () => {
-  localStorage.removeItem('fondoImg');
+  localStorage.removeItem('fondoUrl');
+  if (tieneBridge) Android.quitarFondo();
   aplicarFondo(); renderFondos();
 });
+aplicarFondo();
+renderFondos();
 
-const JUEGOS = { pong:'🏓 Pong', ajedrez:'♟ Ajedrez', poker:'🂡 Poker', ludo:'🎲 Ludo' };
-function abrirJuego(id) {
-  if (!JUEGOS[id]) return;
-  $('juego-titulo').textContent = JUEGOS[id];
-  $('juego-frame').src = './juegos/' + id + '.html';
-  $('juego-overlay').classList.add('open');
-}
-function cerrarJuego() {
-  $('juego-overlay').classList.remove('open');
-  $('juego-frame').src = 'about:blank';
-}
-window.__juegos = { abrir: abrirJuego, cerrar: cerrarJuego, abierto: () => $('juego-overlay').classList.contains('open') };
-document.querySelectorAll('#tab-juegos [data-juego]').forEach((b) => {
-  b.addEventListener('click', () => abrirJuego(b.dataset.juego));
-});
-$('juego-cerrar').addEventListener('click', cerrarJuego);
-
-$('settings-btn').addEventListener('click', () => {
-  $('settings').classList.toggle('open');
-  if ($('settings').classList.contains('open')) { renderModelos(); refrescarEstado(); renderVoz(); }
-});
+/* motor / importación */
 $('importar').addEventListener('change', () => {
   if ($('importar').files.length) setStatus('importando modelo…', '');
 });
@@ -773,55 +1061,59 @@ $('voz-pitch').addEventListener('input', () => {
   aplicarVoz();
 });
 
-$('send').addEventListener('click', send);
-$('input').addEventListener('keydown', (e) => { if (e.key === 'Enter' && !busy) send(); });
-
+/* micrófono (STT) en ambos contextos */
 let recog = null;
 let escuchando = false;
-window.onEscuchaParcial = (t) => { $('input').value = t; };
+let ctxEscucha = ctxPrincipal;
+window.onEscuchaParcial = (t) => { ctxEscucha.input.value = t; };
 window.onEscuchaFinal = (t) => {
   escuchando = false;
-  $('mic').classList.add('off');
-  $('input').value = t;
-  send();
+  ctxEscucha.mic.classList.add('off');
+  ctxEscucha.input.value = t;
+  sendCtx(ctxEscucha);
 };
 window.onEscuchaError = (c) => {
   escuchando = false;
-  $('mic').classList.add('off');
-  if (c === -1) alert('Permiso de micrófono denegado');
-  else if (c === -2) alert('Reconocimiento de voz no disponible en este dispositivo');
-  else if (c !== 5 && c !== 7) alert('Error de reconocimiento: ' + c);
+  ctxEscucha.mic.classList.add('off');
+  if (c === -1) toast('Permiso de micrófono denegado');
+  else if (c === -2) toast('Reconocimiento de voz no disponible en este dispositivo');
+  else if (c !== 5 && c !== 7) toast('Error de reconocimiento: ' + c);
 };
 window.onEscuchaRms = (v) => { if (escuchando) mouthOpen = Math.min(0.5, v / 60); };
-window.onEscuchaFinAudio = () => { $('mic').classList.add('off'); };
+window.onEscuchaFinAudio = () => { ctxEscucha.mic.classList.add('off'); };
 
-$('mic').addEventListener('click', () => {
-  if (escuchando) {
-    escuchando = false;
-    $('mic').classList.add('off');
-    if (tieneBridge) Android.sttParar();
-    return;
-  }
-  if (tieneBridge) {
+function conectarMic(boton, ctx) {
+  boton.addEventListener('click', () => {
+    if (escuchando) {
+      escuchando = false;
+      ctxEscucha.mic.classList.add('off');
+      if (tieneBridge) Android.sttParar();
+      return;
+    }
+    if (tieneBridge) {
+      escuchando = true;
+      ctxEscucha = ctx;
+      ctx.mic.classList.remove('off');
+      Android.sttIniciar();
+      return;
+    }
+    const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+    if (!SR) { toast('Tu navegador no soporta reconocimiento de voz'); return; }
+    recog = new SR();
+    recog.lang = 'es-ES';
+    recog.interimResults = false;
+    recog.onresult = (e) => { ctx.input.value = e.results[0][0].transcript; sendCtx(ctx); };
+    recog.onend = () => { recog = null; escuchando = false; ctx.mic.classList.add('off'); };
+    recog.onerror = () => { recog = null; escuchando = false; ctx.mic.classList.add('off'); };
     escuchando = true;
-    $('mic').classList.remove('off');
-    Android.sttIniciar();
-    return;
-  }
-  const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
-  if (!SR) { alert('Tu navegador no soporta reconocimiento de voz'); return; }
-  recog = new SR();
-  recog.lang = 'es-ES';
-  recog.interimResults = false;
-  recog.onresult = (e) => { $('input').value = e.results[0][0].transcript; send(); };
-  recog.onend = () => { recog = null; escuchando = false; $('mic').classList.add('off'); };
-  recog.onerror = () => { recog = null; escuchando = false; $('mic').classList.add('off'); };
-  escuchando = true;
-  recog.start();
-  $('mic').classList.remove('off');
-});
+    ctxEscucha = ctx;
+    recog.start();
+    ctx.mic.classList.remove('off');
+  });
+}
+conectarMic($('mic'), ctxPrincipal);
+conectarMic($('mic-juego'), ctxJuego);
 
-$('reglas-info').textContent = tieneBridge ? 'Emociones → gestos automáticos activos.' : '';
 refrescarEstado();
 if (tieneBridge) Android.cargarModelo();
 setInterval(refrescarEstado, 5000);

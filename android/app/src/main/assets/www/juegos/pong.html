@@ -5,71 +5,189 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
 <title>Pong</title>
 <style>
-  html,body { margin:0; height:100%; background:#0e0e16; color:#e8e8f2; overflow:hidden;
-    font-family:system-ui,sans-serif; touch-action:none; }
-  #marcador { text-align:center; font-size:22px; padding:10px 0; letter-spacing:6px; }
-  canvas { display:block; margin:0 auto; background:#14141e; border-radius:8px; touch-action:none; }
-  #msg { text-align:center; font-size:14px; color:#9a9ab0; padding:8px; }
+  html,body { margin:0; height:100%; background:#0b0b14; color:#e8e8f2; overflow:hidden;
+    font-family:system-ui,sans-serif; touch-action:none; user-select:none; }
+  #zona { display:flex; flex-direction:column; height:100%; align-items:center; }
+  #marcador { font-size:26px; padding:8px 0 2px; letter-spacing:8px; font-weight:700; }
+  #sub { font-size:11px; color:#8f8fa8; padding-bottom:6px; min-height:16px; }
+  canvas { display:block; flex:1; min-height:0; width:100%; touch-action:none; border-radius:0; }
+  #pie { font-size:11px; color:#8f8fa8; padding:5px 0 calc(6px + env(safe-area-inset-bottom)); }
 </style>
 </head>
 <body>
-<div id="marcador">0 · 0</div>
-<canvas id="c" width="360" height="560"></canvas>
-<div id="msg">Arrastra para mover la paleta. Primero a 7.</div>
+<div id="zona">
+  <div id="marcador">0 · 0</div>
+  <div id="sub">Aria (arriba) · tú (abajo) — primera a 5</div>
+  <canvas id="c"></canvas>
+  <div id="pie">Arrastra para mover tu paleta · los power-ups caen en el centro</div>
+</div>
 <script>
 const cv = document.getElementById('c'), ctx = cv.getContext('2d');
-const W = cv.width, H = cv.height, PH = 80, PW = 10;
-let py = H/2, ay = H/2, px = 20, ax = W-30;
-let bx = W/2, by = H/2, vx = 3.2, vy = 2.2;
-let pj = 0, aj = 0, fin = false;
-const marcador = document.getElementById('marcador'), msg = document.getElementById('msg');
+const marcador = document.getElementById('marcador'), sub = document.getElementById('sub');
 
-function sacar(dir) { bx = W/2; by = H/2; vx = 3.2*dir; vy = (Math.random()*4-2)||1.5; }
-sacar(Math.random()<0.5?1:-1);
+function avisar(clave, datos) {
+  try { parent.postMessage({ juego:'pong', clave, datos: datos || {} }, '*'); } catch (e) { }
+}
+function avisarEstado() {
+  try { parent.postMessage({ juego:'pong', clave:'estado',
+    resumen:`Marcador del Pong: tú ${pj} - ${aj} Aria. La pelota va a velocidad ${velNivel.toFixed(1)}.` }, '*'); } catch (e) { }
+}
+
+let W = 360, H = 560;
+function ajustar() {
+  const r = cv.getBoundingClientRect();
+  W = Math.max(240, Math.round(r.width));
+  H = Math.max(300, Math.round(r.height));
+  cv.width = W * devicePixelRatio;
+  cv.height = H * devicePixelRatio;
+  ctx.setTransform(devicePixelRatio, 0, 0, devicePixelRatio, 0, 0);
+}
+addEventListener('resize', ajustar);
+ajustar();
+
+const PH = 76, PW = 11, META = 5;
+let py = H - 60, ay = 60;
+let bx = W/2, by = H/2, vx = 0, vy = 0, enJuego = false;
+let pj = 0, aj = 0, fin = false;
+let velNivel = 1;
+let paletaAncho = 1, paletaAnchoIa = 1, timersPu = {};
+let powerUp = null;
+const trail = [];
+
+function saque(dir) {
+  bx = W/2; by = H/2;
+  const v = 3.1 * velNivel;
+  vx = v * dir; vy = (Math.random() * 3 - 1.5) || 1.2;
+  enJuego = true;
+}
+function iniciar() {
+  pj = 0; aj = 0; fin = false; velNivel = 1;
+  paletaAncho = paletaAnchoIa = 1;
+  powerUp = null; timersPu = {};
+  avisar('inicio');
+  avisarEstado();
+  saque(Math.random() < 0.5 ? 1 : -1);
+}
 
 cv.addEventListener('touchmove', (e) => {
   e.preventDefault();
   const t = e.touches[0];
   const r = cv.getBoundingClientRect();
   py = Math.max(PH/2, Math.min(H-PH/2, (t.clientY - r.top) * H / r.height));
-}, {passive:false});
+}, { passive:false });
 cv.addEventListener('mousemove', (e) => {
   const r = cv.getBoundingClientRect();
   py = Math.max(PH/2, Math.min(H-PH/2, (e.clientY - r.top) * H / r.height));
 });
+cv.addEventListener('pointerdown', () => { if (fin) { sub.textContent = 'Aria (arriba) · tú (abajo) — primera a 5'; iniciar(); } });
+
+const TIPOS_PU = [
+  { t:'W', color:'#4cd97c', texto:'paleta +50%', dur:7000 },
+  { t:'S', color:'#5a8bff', texto:'bola lenta', dur:6000 },
+  { t:'M', color:'#e0a555', texto:'paleta rival -40%', dur:7000 },
+];
 
 function paso() {
   if (!fin) {
-    bx += vx; by += vy;
-    if (by < 6 || by > H-6) { vy = -vy; by = Math.max(6, Math.min(H-6, by)); }
-    if (bx - 6 < px + PW && by > py - PH/2 && by < py + PH/2 && vx < 0) {
-      vx = Math.min(9, -vx * 1.06); vy += (by - py) * 0.06;
+    if (!enJuego) { setTimeout(() => { if (!fin && !enJuego) saque(pj + aj > 0 && Math.random() < .5 ? -1 : 1); }, 900); }
+    if (enJuego) {
+      const velSlow = timersPu['S'] && timersPu['S'] > Date.now() ? 0.62 : 1;
+      bx += vx * velSlow; by += vy * velSlow;
+      trail.push({ x:bx, y:by, a:1 });
+      if (trail.length > 9) trail.shift();
+      if (by < 8 || by > H-8) { vy = -vy; by = Math.max(8, Math.min(H-8, by)); }
+      const pwIa = PW * paletaAnchoIa;
+      const phIa = PH * paletaAnchoIa;
+      if (by + 7 >= H - 28 && bx >= W/2 - pwIa/2 && bx <= W/2 + pwIa/2 && vy > 0) {
+        vy = -Math.abs(vy) * 1.045; vx += (bx - W/2) * 0.045;
+        by = H - 29;
+      }
+      if (by - 7 <= 28 && bx >= W/2 - pwIa/2 && bx <= W/2 + pwIa/2 && vy < 0) {
+        vy = Math.abs(vy) * 1.045; vx += (bx - W/2) * 0.045;
+        by = 29;
+      }
+      if (by < -10) { pj++; punto('tu'); }
+      if (by > H+10) { aj++; punto('ia'); }
+      const objetivo = bx + (Math.random()-0.5)*36;
+      const velIa = 2.6 + velNivel * 0.55;
+      if (ay < objetivo) ay = Math.min(H-28-phIa/2, ay + velIa);
+      else ay = Math.max(28+phIa/2, ay - velIa);
+      for (const k in timersPu) if (timersPu[k] && timersPu[k] < Date.now()) {
+        if (k === 'W') { paletaAncho = 1; paletaAnchoIa = 1; }
+        if (k === 'M') { paletaAncho = 1; paletaAnchoIa = 1; }
+        timersPu[k] = 0;
+      }
+      if (!powerUp && Math.random() < 0.006 && enJuego) {
+        const def = TIPOS_PU[Math.floor(Math.random() * TIPOS_PU.length)];
+        powerUp = { ...def, x: W/2, y: H * (0.35 + Math.random() * 0.3) };
+        avisar('powerup', { tipo: def.texto });
+      }
+      if (powerUp && Math.abs(bx - powerUp.x) < 14 && Math.abs(by - powerUp.y) < 14) {
+        if (vy > 0) {
+          if (powerUp.t === 'W') { paletaAncho = 1.5; timersPu['W'] = Date.now() + powerUp.dur; }
+          if (powerUp.t === 'S') timersPu['S'] = Date.now() + powerUp.dur;
+          if (powerUp.t === 'M') { paletaAnchoIa = 0.6; timersPu['M'] = Date.now() + powerUp.dur; }
+        } else {
+          if (powerUp.t === 'W') { paletaAnchoIa = 1.5; timersPu['W'] = Date.now() + powerUp.dur; }
+          if (powerUp.t === 'S') timersPu['S'] = Date.now() + powerUp.dur;
+          if (powerUp.t === 'M') { paletaAncho = 0.6; timersPu['M'] = Date.now() + powerUp.dur; }
+        }
+        sub.textContent = powerUp.texto + '!';
+        powerUp = null;
+      }
+      if (pj >= META || aj >= META) {
+        fin = true; enJuego = false;
+        if (pj >= META) { sub.textContent = '¡Ganaste! Toca para revancha.'; avisar('ganaste'); }
+        else { sub.textContent = 'Ganó Aria. Toca para revancha.'; avisar('perdiste'); }
+      }
     }
-    if (bx + 6 > ax && by > ay - PH/2 && by < ay + PH/2 && vx > 0) {
-      vx = Math.max(-9, -vx * 1.06); vy += (by - ay) * 0.06;
-    }
-    if (bx < -10) { aj++; sacar(1); }
-    if (bx > W+10) { pj++; sacar(-1); }
-    const objetivo = by + (Math.random()-0.5)*30;
-    const vel = 3.4 + pj*0.25;
-    if (ay < objetivo) ay = Math.min(H-PH/2, ay + vel);
-    else ay = Math.max(PH/2, ay - vel);
-    if (pj >= 7 || aj >= 7) {
-      fin = true;
-      msg.textContent = pj >= 7 ? '¡Ganaste! Toca para revancha.' : 'Ganó la IA. Toca para revancha.';
-    }
-    marcador.textContent = pj + ' · ' + aj;
   }
-  ctx.clearRect(0,0,W,H);
-  ctx.strokeStyle = '#2a2a3a'; ctx.setLineDash([6,8]);
-  ctx.beginPath(); ctx.moveTo(W/2,0); ctx.lineTo(W/2,H); ctx.stroke(); ctx.setLineDash([]);
-  ctx.fillStyle = '#7c6cff'; ctx.fillRect(px, py-PH/2, PW, PH);
-  ctx.fillStyle = '#e05555'; ctx.fillRect(ax, ay-PH/2, PW, PH);
-  ctx.fillStyle = '#e8e8f2'; ctx.beginPath(); ctx.arc(bx,by,6,0,7); ctx.fill();
+  dibujar();
   requestAnimationFrame(paso);
 }
+function punto(quien) {
+  enJuego = false;
+  velNivel = Math.min(2.6, 1 + (pj + aj) * 0.12);
+  marcador.textContent = pj + ' · ' + aj;
+  avisar(quien === 'tu' ? 'punto_tu' : 'punto_ia');
+  avisarEstado();
+}
+function dibujar() {
+  ctx.clearRect(0, 0, W, H);
+  ctx.fillStyle = '#0e0e1a';
+  ctx.fillRect(0, 0, W, H);
+  ctx.strokeStyle = '#26263a';
+  ctx.setLineDash([6, 10]);
+  ctx.beginPath(); ctx.moveTo(0, H/2); ctx.lineTo(W, H/2); ctx.stroke();
+  ctx.setLineDash([]);
+  for (const t of trail) {
+    t.a *= 0.86;
+    ctx.fillStyle = `rgba(232,232,242,${t.a * 0.5})`;
+    ctx.beginPath(); ctx.arc(t.x, t.y, 6 * t.a + 1, 0, 7); ctx.fill();
+  }
+  ctx.fillStyle = '#5a8bff';
+  ctx.shadowColor = '#5a8bff'; ctx.shadowBlur = 12;
+  ctx.fillRect(W/2 - (PW * paletaAncho)/2, H - 28, PW * paletaAncho, PH * paletaAncho);
+  ctx.fillStyle = '#e05555';
+  ctx.shadowColor = '#e05555';
+  ctx.fillRect(W/2 - (PW * paletaAnchoIa)/2, 28, PW * paletaAnchoIa, PH * paletaAnchoIa);
+  ctx.shadowBlur = 0;
+  ctx.fillStyle = '#e8e8f2';
+  ctx.beginPath(); ctx.arc(bx, by, 6.5, 0, 7); ctx.fill();
+  if (powerUp) {
+    ctx.fillStyle = powerUp.color;
+    ctx.shadowColor = powerUp.color; ctx.shadowBlur = 14;
+    ctx.beginPath(); ctx.arc(powerUp.x, powerUp.y, 11, 0, 7); ctx.fill();
+    ctx.shadowBlur = 0;
+    ctx.fillStyle = '#0b0b14';
+    ctx.font = 'bold 12px system-ui';
+    ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.fillText(powerUp.t, powerUp.x, powerUp.y + 1);
+  }
+}
+marcador.textContent = pj + ' · ' + aj;
+avisar('inicio');
 paso();
-cv.addEventListener('pointerdown', () => { if (fin) { pj = 0; aj = 0; fin = false; msg.textContent = 'Arrastra para mover la paleta. Primero a 7.'; sacar(Math.random()<0.5?1:-1); } });
 </script>
 </body>
 </html>

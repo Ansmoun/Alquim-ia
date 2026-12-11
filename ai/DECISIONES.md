@@ -83,6 +83,34 @@
   está (p. ej. Robolectric en JVM). Ahora `LlamaEngine.cargar()` intenta la carga
   una vez, con catch; los tests unitarios vuelven a pasar sin tocar el teléfono.
 
+### D11 — v4: interfaz por vistas + "jugar con la IA" (2026-12-11)
+- **Interfaz** (referencias Oshikoi/PocketPal): navegación inferior fija con 3
+  vistas (Chat / Juegos / Ajustes) y transición lateral animada; la vista de
+  juego es fullscreen con el iframe del juego y un **chat lateral plegable**
+  para hablar con la IA durante la partida.
+- **Jugar con la IA (F18)**: cada juego publica eventos (`inicio`, `punto_tu`,
+  `captura_ia`, `ganaste`, …) por `postMessage` al padre; index.html los traduce
+  a emoción + gesto + frase (plantilla local) o comentario generado por el LLM
+  con el resumen de la partida (throttle 1,8 s para no saturar el modelo).
+- **Fondo propio (F13)**: la imagen se reescala a 1080 px en el WebView (canvas
+  → JPEG), se guarda **en el lado nativo** (`guardarFondo(dataUrl)` →
+  `filesDir/fondo-usuario.jpg`, devuelta por el host virtual) y se recuerda en
+  localStorage; botón para quitarla.
+- **Ajedrez (F15)**: el motor lozza del repo era la **build dev** (sin pesos
+  NNUE): llama `fs.readFileSync` al inicializar y crashea en cualquier navegador
+  — esa era la causa real del error, no el Worker. Se reemplazó por la **release
+  v9.0** (pesos embebidos, MIT) corriendo en un Web Worker clásico same-origin
+  (`new Worker('./lozza.js')`, sin blob).
+- **Pong (F17)**: vertical (paleta abajo, primera a 5), power-ups (paleta
+  grande/pequeña, velocidad), marcador con Aria arriba.
+- **Poker (F14)**: 5-cartas draw con descarte de la IA según su mano, apuestas
+  (subir/igualar/retirarse), faroles ocasionales y showdown con nombres de mano.
+- **Ludo (F16)**: tablero completo (cruce 15×15), 2 jugadores con 4 fichas,
+  dado real, capturas, casa y meta; tirada y movimiento por toques.
+- **Test**: webtest.py v4 (≈50 chequeos) cubre vistas, chat en juego, fondo
+  nativo, los 4 juegos (directo e iframe), lozza respondiendo a e2→e4, error de
+  motor, cancelación, streaming, TTS y STT.
+
 ### D10 — Memoria persistente (propuesta, pendiente de OK)
 - **Rechazado**: carpeta con `.txt` planos (frágil, sin estructura, sin
   recuperación).
@@ -117,25 +145,25 @@
 | F12 | "La interfaz sigue igual" pese a M3/M4 | Caché del WebView (F08a) + rediseño superficial insuficiente | v3 rediseño glassmorphism + anti-caché; **rediseño Oshikoi/PocketPal con transiciones sigue pendiente** |
 | F13 | Fondos (gradientes e imágenes del usuario) no renderizan en el teléfono | Sin confirmar (posible relación con caché o con CSS backdrop-filter en WebView viejo) | Pendiente de diagnóstico con la pestaña Diag de v3 |
 | F14 | Poker "de la peor forma posible" pese a funcionar | Implementación mínima sin estrategia de IA real, apuestas ni UI de casino | Pendiente: reimplementación completa |
-| F15 | Ajedrez da error directo en el teléfono | Sospecha: `Worker` desde blob bloqueado por el WebView | Pendiente: integrar lozza sin worker (main thread, movetime bajo) o servir el worker por el host virtual |
+| F15 | Ajedrez da error directo en el teléfono | **Causa real (v4): lozza.js era la build dev sin pesos NNUE — llama `fs.readFileSync` al inicializar y crashea en navegador/WebView** (además, cargado también como script clásico, su `onmessage` global interceptaba los `postMessage` propios y rompía con objetos) | Reemplazado por lozza **v9.0 release** (pesos embebidos) en un Worker clásico same-origin; quitado el `<script src=lozza.js>` sobrante del HTML |
 | F16 | Ludo "inexistente" (no carga) | Probable error JS al cargar | Pendiente: diagnosticar con Diag |
-| F17 | Pong aburrido y horizontal en una app vertical | Orientación equivocada y sin gracia | Pendiente: versión vertical (paleta abajo) con power-ups/niveles |
-| F18 | Minijuegos sin la IA | No se entendió la premisa: la IA debe ser oponente/participante, reaccionar a las jugadas (gesto, voz, frase) y poder conversarse durante la partida | Pendiente: cada juego publica eventos al parent; index.html los traduce a gestos/TTS/frases generadas por el LLM con contexto de partida |
+| F17 | Pong aburrido y horizontal en una app vertical | Orientación equivocada y sin gracia; además el canvas sin `width:100%` dentro de un flex `align-items:center` tomaba tamaño intrínseco | v4: vertical (paleta abajo) con power-ups y niveles; `width:100%` en el canvas |
+| F18 | Minijuegos sin la IA | No se entendió la premisa: la IA debe ser oponente/participante, reaccionar a las jugadas (gesto, voz, frase) y poder conversarse durante la partida | v4: cada juego publica eventos al parent; index.html los traduce a gestos/TTS/frases generadas por el LLM con contexto de partida; chat lateral en la vista de juego |
 | F19 | Descargas de GGUF fallidas con el Download Manager de Android | Download Manager no fiable en crDroid | Usuario cambió a 1DM |
 
 ---
 
 ## 3. Estado y siguiente orden acordado (2026-12-11)
 
-- **v3 entregada** (esta rama de trabajo): streaming, cancelación, anti-caché,
-  diagnóstico, rediseño glass, watchdog de animaciones, tests E2E (todos PASS) +
+- **v4 entregada**: interfaz por vistas con transiciones (chat/juegos/ajustes),
+  vista de juego fullscreen con chat lateral "hablar con Aria mientras juegas",
+  los 4 minijuegos reimplementados (F14/F15/F16/F17), fondo propio guardado en
+  el lado nativo, lozza v9 con Worker real. Tests E2E v4 (todos PASS) +
   Robolectric (3 tests PASS) + APK compilada.
 - Orden siguiente:
-  1. Interfaz estilo Oshikoi/PocketPal (transiciones, navegación) + fondos renderizando.
-  2. Capa "jugar con la IA": eventos de juego → gestos/voz/chat en paralelo.
-  3. Ajedrez sin worker → Ludo arreglado → Poker reimplementado → Pong vertical.
-  4. Visión (mtmd + LFM2.5-VL-450M) y memoria persistente (D10, si da el OK).
-  5. Segunda ola: personalidad editable, TTS neural (piper), wake word,
+  1. Verificación en el teléfono de la v4 (chat con streaming, juegos, fondo).
+  2. Visión (mtmd + LFM2.5-VL-450M) y memoria persistente (D10, si da el OK).
+  3. Segunda ola: personalidad editable, TTS neural (piper), wake word,
      acciones nativas (hora/alarmas/avisos con aparición de la IA), documentos.
 - **Pendiente crítico**: verificación en el teléfono del chat (12.5 tok/s medidos
   en Termux deben verse en streaming dentro de la app), animaciones sin T-pose,

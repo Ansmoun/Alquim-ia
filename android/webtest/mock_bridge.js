@@ -8,21 +8,23 @@
   let cancelado = false;
   const historial = [];
   const llamadas = { ttsHablar: [], ttsConfigurar: [], ttsFin: 0, sttIniciar: 0, sttParar: 0,
-    activar: [], quitar: [], cancelarChat: 0, tokens: [] };
+    activar: [], quitar: [], cancelarChat: 0, tokens: [],
+    guardarFondo: [], quitarFondo: 0 };
+  let fondoGuardado = null;
 
   const responder = (expr) => { try { eval(expr); } catch (e) { console.error('mock bridge', e, expr); } };
 
   window.Android = {
-    version() { return '3.0.0-mock'; },
+    version() { return '4.0.0-mock'; },
     engineStatus() { return estado; },
     diagnostico() {
       return JSON.stringify({
-        puente: '3.0.0-mock',
+        puente: '4.0.0-mock',
         estado: estado,
         modelo: estado === 'sin_modelo' ? null : 'LFM2.5-1.2B-Instruct-Q4_K_M.gguf',
         contexto: 4096,
         ultimas_metricsas: { tokens: 18, ms: 1500, tps: '12.0' },
-        logs: ['[00:00:00] app iniciada (puente 3.0.0-mock)', '[00:00:01] modelo listo en 1.2s']
+        logs: ['[00:00:00] app iniciada (puente 4.0.0-mock)', '[00:00:01] modelo listo en 1.2s']
       });
     },
     cargarModelo() {
@@ -41,6 +43,12 @@
     },
     quitarModelo(id) { llamadas.quitar.push(id); return true; },
     asignarRol(id, rol) { return true; },
+    guardarFondo(dataUrl) {
+      llamadas.guardarFondo.push(String(dataUrl).length);
+      fondoGuardado = '/fondo-usuario.jpg';
+      return fondoGuardado;
+    },
+    quitarFondo() { llamadas.quitarFondo++; fondoGuardado = null; },
     cancelarChat() {
       llamadas.cancelarChat++;
       if (cfg.cancelable) {

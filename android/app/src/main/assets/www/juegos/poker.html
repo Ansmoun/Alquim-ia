@@ -3,46 +3,80 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
-<title>Poker — 5 cartas</title>
+<title>Poker</title>
 <style>
-  html,body { margin:0; height:100%; background:#0e0e16; color:#e8e8f2; overflow:hidden;
-    font-family:system-ui,sans-serif; user-select:none; }
-  h2 { text-align:center; font-size:15px; margin:8px 0 4px; }
-  .fila-cartas { display:flex; justify-content:center; gap:6px; min-height:96px; }
-  .carta { width:60px; height:88px; border-radius:8px; background:#fff; color:#111;
-    display:flex; flex-direction:column; align-items:center; justify-content:center;
-    font-size:26px; font-weight:700; cursor:pointer; position:relative; }
-  .carta small { font-size:14px; }
+  html,body { margin:0; height:100%; background:radial-gradient(120% 100% at 50% 0%, #14532d 0%, #0b2818 55%, #071a10 100%);
+    color:#e8e8f2; overflow:hidden; font-family:system-ui,sans-serif; user-select:none;
+    display:flex; flex-direction:column; }
+  #mesa { flex:1; display:flex; flex-direction:column; justify-content:space-between; padding:8px 12px 4px; min-height:0; }
+  .fila-jugador { display:flex; align-items:center; gap:10px; }
+  .nombre { font-size:13px; font-weight:700; }
+  .fichas { font-size:12px; color:#ffd76e; font-weight:700; }
+  .cartas { display:flex; gap:5px; min-height:92px; align-items:center; }
+  .carta { width:56px; height:82px; border-radius:8px; background:linear-gradient(160deg,#fff,#e8e8ee);
+    color:#111; display:flex; flex-direction:column; align-items:center; justify-content:center;
+    font-size:24px; font-weight:800; cursor:pointer; position:relative;
+    box-shadow:0 4px 10px #0007; animation:reparte .35s ease-out; }
+  @keyframes reparte { from { transform:translateY(-16px) rotate(-6deg); opacity:0; } }
+  .carta small { font-size:15px; }
   .carta.roja { color:#c22; }
-  .carta.sel { outline:3px solid #7c6cff; transform:translateY(-8px); }
-  .carta.ia { background:#1d1d2c; color:#e8e8f2; }
-  #estado { text-align:center; font-size:14px; color:#9a9ab0; min-height:40px; padding:4px 10px; }
-  #fichas { display:flex; justify-content:space-around; font-size:13px; margin:4px 0; }
-  #botones { display:flex; justify-content:center; gap:8px; padding:8px; flex-wrap:wrap; }
-  #botones button { background:var(--a,#7c6cff); color:#fff; border:none; border-radius:8px;
-    padding:10px 16px; font-size:14px; }
-  #botones button.sec { background:#2a2a3a; }
+  .carta.sel { outline:3px solid #7c6cff; transform:translateY(-10px); }
+  .carta.tapada { background:linear-gradient(160deg,#3b2a6e,#241a4a); color:#8b7cff;
+    font-size:26px; cursor:default; }
+  #bote-zona { text-align:center; }
+  #bote { font-size:13px; color:#ffd76e; font-weight:700; }
+  #estado { font-size:13.5px; color:#cfd8e3; min-height:38px; padding:2px 12px; }
+  #mano-tu { font-size:11.5px; color:#9fd8b4; min-height:15px; text-align:center; }
+  #botones { display:flex; justify-content:center; gap:8px; padding:6px 10px calc(12px + env(safe-area-inset-bottom));
+    flex-wrap:wrap; }
+  #botones button { background:linear-gradient(135deg,#7c6cff,#5a8bff); color:#fff; border:none;
+    border-radius:10px; padding:11px 18px; font-size:14px; font-weight:600; box-shadow:0 4px 14px #0006; }
+  #botones button.sec { background:#243428; }
+  #botones button.del { background:#a03030; }
   #botones button:disabled { opacity:.4; }
 </style>
 </head>
 <body>
-<h2>IA <span id="fichas-ia"></span></h2>
-<div class="fila-cartas" id="cartas-ia"></div>
-<div id="estado">Póker de 5 cartas (draw). Ante 10.</div>
-<div class="fila-cartas" id="cartas-tu"></div>
-<h2>Tú <span id="fichas-tu"></span></h2>
+<div id="mesa">
+  <div>
+    <div class="fila-jugador">
+      <span class="nombre">Aria</span><span class="fichas" id="fichas-ia">200</span>
+    </div>
+    <div class="cartas" id="cartas-ia"></div>
+  </div>
+  <div id="bote-zona">
+    <div id="bote">Bote: 0 · ante 10</div>
+    <div id="estado">Pulsa «Repartir» para empezar.</div>
+  </div>
+  <div>
+    <div class="cartas" id="cartas-tu"></div>
+    <div class="fila-jugador">
+      <span class="nombre">Tú</span><span class="fichas" id="fichas-tu">200</span>
+      <span id="mano-tu"></span>
+    </div>
+  </div>
+</div>
 <div id="botones">
-  <button id="b-repartir">🃏 Repartir</button>
+  <button id="b-repartir">🎴 Repartir</button>
   <button id="b-cambiar" style="display:none">Cambiar seleccionadas</button>
-  <button id="b-pasar" style="display:none">Pasar</button>
+  <button id="b-pasar" style="display:none" class="sec">Pasar</button>
   <button id="b-subir" style="display:none">Subir 20</button>
   <button id="b-igualar" style="display:none">Igualar</button>
-  <button id="b-abandonar" style="display:none" class="sec">Retirarse</button>
+  <button id="b-abandonar" style="display:none" class="del">Retirarse</button>
 </div>
 <script>
 const PALOS = ['♠','♥','♦','♣'], VALORES = ['2','3','4','5','6','7','8','9','10','J','Q','K','A'];
-let mazo = [], tu = [], ia = [], fichasTu = 100, fichasIa = 100, fase = 'reposo', apuesta = 0, seleccionadas = new Set();
+let mazo = [], tu = [], ia = [];
+let fichasTu = 200, fichasIa = 200, bote = 0, fase = 'reposo', seleccionadas = new Set();
 const $ = id => document.getElementById(id);
+
+function avisar(clave, datos) {
+  try { parent.postMessage({ juego:'poker', clave, datos: datos || {} }, '*'); } catch (e) { }
+}
+function avisarEstado(extra) {
+  try { parent.postMessage({ juego:'poker', clave:'estado',
+    resumen: `Poker de 5 cartas: tú tienes ${fichasTu} fichas, Aria ${fichasIa}, bote ${bote}.${extra ? ' ' + extra : ''}` }, '*'); } catch (e) { }
+}
 
 function barajar() {
   mazo = [];
@@ -50,137 +84,200 @@ function barajar() {
   for (let i = mazo.length - 1; i > 0; i--) { const j = Math.floor(Math.random()*(i+1)); [mazo[i],mazo[j]]=[mazo[j],mazo[i]]; }
 }
 function roja(c) { return c.p === '♥' || c.p === '♦'; }
-function texto(c) { return VALORES[c.v] + c.p; }
 
+/* evaluador real: categorías + kickers ordenados */
 function evaluar(mano) {
   const vs = mano.map(c => c.v).sort((a,b) => a-b);
   const ps = mano.map(c => c.p);
   const flush = ps.every(p => p === ps[0]);
   const unica = [...new Set(vs)];
-  const escalera = unica.length === 5 && (vs[4]-vs[0] === 4 || (vs.join() === '0,1,2,3,12'));
+  let escalera = unica.length === 5 && vs[4]-vs[0] === 4;
+  let altaEscalera = vs[4];
+  if (unica.length === 5 && vs.join() === '0,1,2,3,12') { escalera = true; altaEscalera = 3; }
   const cuenta = {};
   for (const v of vs) cuenta[v] = (cuenta[v]||0)+1;
-  const grupos = Object.values(cuenta).sort((a,b) => b-a);
-  const alta = Math.max(...vs);
-  if (escalera && flush) return { n: 8, t: 'escalera de color' };
-  if (grupos[0] === 4) return { n: 7, t: 'póker' };
-  if (grupos[0] === 3 && grupos[1] === 2) return { n: 6, t: 'full house' };
-  if (flush) return { n: 5, t: 'color' };
-  if (escalera) return { n: 4, t: 'escalera' };
-  if (grupos[0] === 3) return { n: 3, t: 'trío' };
-  if (grupos[0] === 2 && grupos[1] === 2) return { n: 2, t: 'doble pareja' };
-  if (grupos[0] === 2) return { n: 1, t: 'pareja' };
-  return { n: 0, t: 'carta alta (' + VALORES[alta] + ')' };
+  const grupos = Object.entries(cuenta).map(([v,n]) => ({ v:+v, n })).sort((a,b) => b.n - a.n || b.v - a.v);
+  let n, kickers;
+  if (escalera && flush) { n = 8; kickers = [altaEscalera]; }
+  else if (grupos[0].n === 4) { n = 7; kickers = [grupos[0].v, grupos[1]?.v ?? 0]; }
+  else if (grupos[0].n === 3 && grupos[1]?.n === 2) { n = 6; kickers = [grupos[0].v, grupos[1].v]; }
+  else if (flush) { n = 5; kickers = [...vs].reverse(); }
+  else if (escalera) { n = 4; kickers = [altaEscalera]; }
+  else if (grupos[0].n === 3) { n = 3; kickers = [grupos[0].v]; }
+  else if (grupos[0].n === 2 && grupos[1]?.n === 2) { n = 2; kickers = [grupos[0].v, grupos[1].v, grupos[2].v]; }
+  else if (grupos[0].n === 2) { n = 1; kickers = [grupos[0].v, ...[...vs].reverse().filter(v => v !== grupos[0].v)]; }
+  else { n = 0; kickers = [...vs].reverse(); }
+  return { n, kickers, t: NOMBRE[n] };
 }
-function desempate(a, b) {
-  const ca = a.map(c=>c.v).sort((x,y)=>y-x), cb = b.map(c=>c.v).sort((x,y)=>y-x);
-  for (let i = 0; i < 5; i++) if (ca[i] !== cb[i]) return ca[i] > cb[i] ? 1 : -1;
+const NOMBRE = ['carta alta','pareja','doble pareja','trío','escalera','color','full house','póker','escalera de color'];
+function comparar(a, b) {
+  if (a.n !== b.n) return a.n > b.n ? 1 : -1;
+  for (let i = 0; i < Math.max(a.kickers.length, b.kickers.length); i++) {
+    const ka = a.kickers[i] || 0, kb = b.kickers[i] || 0;
+    if (ka !== kb) return ka > kb ? 1 : -1;
+  }
   return 0;
 }
+
 function mostrar(cont, mano, tapadas) {
   cont.innerHTML = '';
   for (let i = 0; i < mano.length; i++) {
     const d = document.createElement('div');
-    if (tapadas) { d.className = 'carta ia'; d.textContent = '🂠'; }
+    if (tapadas) { d.className = 'carta tapada'; d.textContent = '🂠'; }
     else {
       d.className = 'carta' + (roja(mano[i]) ? ' roja' : '') + (seleccionadas.has(i) ? ' sel' : '');
       d.innerHTML = VALORES[mano[i].v] + '<small>' + mano[i].p + '</small>';
-      d.onclick = () => { if (fase !== 'cambiar') return;
-        if (seleccionadas.has(i)) seleccionadas.delete(i); else seleccionadas.add(i);
-        mostrar(cont, mano, false); };
+      d.onclick = () => {
+        if (fase !== 'cambiar') return;
+        if (seleccionadas.has(i)) seleccionadas.delete(i); else if (seleccionadas.size < 3) seleccionadas.add(i);
+        mostrar($('cartas-tu'), tu, false);
+      };
     }
     cont.appendChild(d);
   }
 }
-function botones(estado) {
-  for (const id of ['b-cambiar','b-pasar','b-subir','b-igualar','b-abandonar']) $(id).style.display = estado.has(id) ? '' : 'none';
+function botones(lista) {
+  for (const id of ['b-cambiar','b-pasar','b-subir','b-igualar','b-abandonar'])
+    $(id).style.display = lista.includes(id) ? '' : 'none';
+}
+function refrescar() {
+  $('fichas-tu').textContent = fichasTu;
+  $('fichas-ia').textContent = fichasIa;
+  $('bote').textContent = 'Bote: ' + bote + ' · ante 10';
 }
 
 function repartir() {
-  if (fichasTu < 10 || fichasIa < 10) { $('estado').textContent = 'Sin fichas. Recarga para nueva partida.'; return; }
-  barajar(); tu = mazo.splice(0,5); ia = mazo.splice(0,5);
-  fichasTu -= 10; fichasIa -= 10; apuesta = 0; seleccionadas.clear(); fase = 'cambiar';
-  $('fichas-tu').textContent = '(' + fichasTu + ')'; $('fichas-ia').textContent = '(' + fichasIa + ')';
-  $('estado').textContent = 'Toca las cartas que quieres cambiar y pulsa "Cambiar".';
+  if (fichasTu < 10 || fichasIa < 10) {
+    if (fichasTu < 10) { fichasTu += 100; avisar('recarga'); }
+    if (fichasIa < 10) fichasIa += 100;
+  }
+  barajar();
+  tu = mazo.splice(0,5); ia = mazo.splice(0,5);
+  fichasTu -= 10; fichasIa -= 10; bote = 20;
+  seleccionadas.clear(); fase = 'cambiar';
+  refrescar();
+  $('estado').textContent = 'Toca hasta 3 cartas para cambiar y pulsa «Cambiar» (o «Pasar»).';
   $('b-repartir').style.display = 'none';
+  $('mano-tu').textContent = '';
   mostrar($('cartas-tu'), tu, false);
   mostrar($('cartas-ia'), ia, true);
-  botones(new Set(['b-cambiar']));
+  botones(['b-cambiar','b-pasar']);
+  avisar('inicio');
+  avisarEstado('Reparte la mano.');
 }
 
-function cambiar() {
-  if (!seleccionadas.size) { $('estado').textContent = 'Selecciona al menos una carta (o cambia 0 con "Pasar").'; return; }
-  const idx = [...seleccionadas].sort((a,b) => b-a);
-  for (const i of idx) tu[i] = mazo.pop();
-  seleccionadas.clear(); fase = 'apostar';
-  const cambiarIa = (() => {
-    const e = evaluar(ia);
-    if (e.n >= 2) return 0;
-    if (e.n === 1) return 2;
-    const altas = ia.filter(c => c.v >= 10).length;
-    return altas >= 2 ? 3 : 4;
-  })();
-  const idxIa = (() => {
-    const cuenta = {};
-    for (const c of ia) cuenta[c.v] = (cuenta[c.v]||0)+1;
-    return ia.map((c,i) => ({ c, i })).filter(x => cuenta[x.c.v] === 1 && x.c.v < 9).map(x => x.i).slice(0, cambiarIa);
-  })();
+function cambiar(pasoDirecto) {
+  if (!pasoDirecto && seleccionadas.size) {
+    const idx = [...seleccionadas].sort((a,b) => b-a);
+    for (const i of idx) tu[i] = mazo.pop();
+  }
+  seleccionadas.clear();
+  /* descarte de la IA según fuerza de su mano */
+  const ei0 = evaluar(ia);
+  let cambiarIa = 0;
+  if (ei0.n === 0) {
+    const altas = ia.filter(c => c.v >= 9).length;
+    cambiarIa = altas >= 2 ? 2 : 3;
+  } else if (ei0.n === 1) cambiarIa = 2;
+  else if (ei0.n === 2) cambiarIa = 1;
+  const cuenta = {};
+  for (const c of ia) cuenta[c.v] = (cuenta[c.v]||0)+1;
+  const conservar = new Set(ei0.kickers.slice(0, ei0.n >= 3 ? 3 : ei0.n));
+  const idxIa = ia.map((c,i) => ({ c, i }))
+    .filter(x => !conservar.has(x.c.v) && cuenta[x.c.v] === 1)
+    .slice(0, cambiarIa).map(x => x.i);
   for (const i of idxIa) ia[i] = mazo.pop();
   mostrar($('cartas-tu'), tu, false);
   mostrar($('cartas-ia'), ia, true);
-  const ei = evaluar(ia);
-  if (ei.n >= 1 && Math.random() < 0.5) {
-    apuesta = 20; fichasIa -= 20;
-    $('estado').textContent = 'La IA sube 20. ¿Igualas o te retiras?';
-    botones(new Set(['b-igualar','b-abandonar']));
-  } else {
-    $('estado').textContent = 'La IA pasa. Puedes subir o pasar.';
-    botones(new Set(['b-pasar','b-subir']));
-  }
-  $('fichas-ia').textContent = '(' + fichasIa + ')';
-}
+  const et = evaluar(tu);
+  $('mano-tu').textContent = et.t;
 
-function showdown(pasoIa) {
-  const et = evaluar(tu), ei = evaluar(ia);
-  let ganador, detalle;
-  if (et.n !== ei.n) ganador = et.n > ei.n ? 'tu' : 'ia';
-  else { const d = desempate(tu, ia); ganador = d > 0 ? 'tu' : (d < 0 ? 'ia' : 'empate'); }
-  if (ganador === 'tu') { const bote = 20 + apuesta; fichasTu += bote; detalle = '¡Ganaste ' + bote + ' fichas!'; }
-  else if (ganador === 'ia') { fichasIa += 20 + apuesta; detalle = 'La IA gana el bote.'; }
-  else { fichasTu += 10; fichasIa += 10 + apuesta; detalle = 'Empate.'; }
-  $('estado').textContent = 'Tu mano: ' + et.t + ' · IA: ' + ei.t + '. ' + detalle;
-  $('fichas-tu').textContent = '(' + fichasTu + ')'; $('fichas-ia').textContent = '(' + fichasIa + ')';
-  fase = 'reposo';
-  $('b-repartir').style.display = ''; botones(new Set());
-}
-function retirarse() {
-  fichasIa += 10 + apuesta;
-  $('estado').textContent = 'Te retiraste. La IA se lleva el bote.';
-  $('fichas-ia').textContent = '(' + fichasIa + ')';
-  fase = 'reposo';
-  $('b-repartir').style.display = ''; botones(new Set());
-  mostrar($('cartas-ia'), ia, true);
+  /* apuestas: la IA decide según su mano mejorada */
+  const ei = evaluar(ia);
+  const fuerza = ei.n + Math.min(1, Math.max(0, (ei.kickers[0] ?? 0) / 12)) * 0.9;
+  const miente = Math.random() < 0.18;
+  if (pasoDirecto) {
+    /* el usuario pasó: la IA puede apostar con mano decente o farol */
+    if (fuerza > 1.3 || (miente && fuerza > 0.6)) {
+      if (fichasIa >= 20) {
+        fichasIa -= 20; bote += 20; refrescar();
+        $('estado').textContent = 'Pasaste, pero Aria apuesta 20. ¿Igualas o te retiras?';
+        avisar('sube_ia');
+        botones(['b-igualar','b-abandonar']);
+        avisarEstado('Aria apostó 20 después de un pase.');
+        return;
+      }
+    }
+    $('estado').textContent = 'Ambos pasan: showdown.';
+    showdown();
+    return;
+  }
+  /* el usuario cambió: ronda de apuestas normal */
+  if (fuerza > 1.6 || miente) {
+    if (fichasIa >= 20) {
+      fichasIa -= 20; bote += 20; refrescar();
+      $('estado').textContent = 'Aria apuesta 20. ¿Igualas o te retiras?';
+      avisar('sube_ia');
+      botones(['b-igualar','b-abandonar']);
+      avisarEstado('Aria apostó 20.');
+      return;
+    }
+  }
+  $('estado').textContent = 'Aria pasa. Puedes subir o pasar.';
+  botones(['b-pasar','b-subir']);
+  avisarEstado('Aria pasó.');
 }
 
 $('b-repartir').onclick = repartir;
-$('b-cambiar').onclick = cambiar;
-$('b-pasar').onclick = () => showdown(true);
+$('b-cambiar').onclick = () => cambiar(false);
+$('b-pasar').onclick = () => { fase = 'apostar'; cambiar(true); };
 $('b-subir').onclick = () => {
   if (fichasTu < 20) { $('estado').textContent = 'No tienes fichas para subir.'; return; }
-  fichasTu -= 20; apuesta += 20;
+  fichasTu -= 20; bote += 20; refrescar();
+  avisar('sube_tu');
   const ei = evaluar(ia);
-  if (ei.n >= 1 && Math.random() < 0.6) { fichasIa -= 20; apuesta += 20;
-    $('estado').textContent = 'La IA ve tu suba y resube. ¿Igualas?';
-    $('fichas-tu').textContent = '(' + fichasTu + ')'; $('fichas-ia').textContent = '(' + fichasIa + ')';
-    botones(new Set(['b-igualar','b-abandonar']));
-  } else { $('estado').textContent = 'La IA se retira a tu suba.'; fichasTu += 10 + apuesta;
-    $('fichas-tu').textContent = '(' + fichasTu + ')';
-    fase = 'reposo'; $('b-repartir').style.display = ''; botones(new Set()); }
+  const fuerza = ei.n + Math.min(1, Math.max(0, (ei.kickers[0] ?? 0) / 12)) * 0.9;
+  if (fuerza > 1.2 || Math.random() < 0.3) {
+    if (fichasIa >= 20) {
+      fichasIa -= 20; bote += 20; refrescar();
+      $('estado').textContent = 'Aria ve tu suba y resube 20 más. ¿Igualas?';
+      avisar('sube_ia');
+      botones(['b-igualar','b-abandonar']);
+      avisarEstado('Hubo suba y resubida.');
+      return;
+    }
+  }
+  $('estado').textContent = 'Aria se retira a tu suba.';
+  finMano('tu', 'La IA se retiró.');
 };
-$('b-igualar').onclick = () => showdown(false);
-$('b-abandonar').onclick = retirarse;
-$('fichas-tu').textContent = '(' + fichasTu + ')';
-$('fichas-ia').textContent = '(' + fichasIa + ')';
+$('b-igualar').onclick = () => { fase = 'apostar'; showdown(); };
+$('b-abandonar').onclick = () => {
+  finMano('ia', 'Te retiraste.');
+  mostrar($('cartas-ia'), ia, false);
+};
+
+function finMano(ganador, detalle) {
+  if (ganador === 'tu') { fichasTu += bote; avisar('ganaste'); }
+  else { fichasIa += bote; avisar('perdiste'); }
+  $('estado').textContent = detalle + ' Bote de ' + bote + ' fichas.';
+  bote = 0; fase = 'reposo';
+  refrescar();
+  $('b-repartir').style.display = '';
+  botones([]);
+  avisarEstado();
+}
+function showdown() {
+  const et = evaluar(tu), ei = evaluar(ia);
+  const c = comparar(et, ei);
+  mostrar($('cartas-ia'), ia, false);
+  if (c > 0) finMano('tu', 'Tu ' + et.t + ' gana a ' + ei.t + ' de Aria.');
+  else if (c < 0) finMano('ia', 'El ' + ei.t + ' de Aria gana a tu ' + et.t + '.');
+  else { const mitad = Math.floor(bote/2); fichasTu += mitad; fichasIa += bote - mitad;
+    $('estado').textContent = 'Empate con ' + et.t + ': bote dividido.';
+    bote = 0; fase = 'reposo'; refrescar(); $('b-repartir').style.display = ''; botones([]); avisarEstado(); }
+}
+
+refrescar();
 </script>
 </body>
 </html>

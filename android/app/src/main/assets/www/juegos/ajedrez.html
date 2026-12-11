@@ -1,0 +1,155 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<title>Ajedrez</title>
+<style>
+  html,body { margin:0; height:100%; background:#0b0b14; color:#e8e8f2; overflow:hidden;
+    font-family:system-ui,sans-serif; user-select:none; }
+  #barra { display:flex; align-items:center; justify-content:space-between; padding:8px 12px; font-size:13px; }
+  #barra button { background:#242438; color:#e8e8f2; border:none; border-radius:8px; padding:6px 10px; font-size:12px; margin-left:6px; }
+  #estado { text-align:center; font-size:14px; color:#9a9ab0; min-height:20px; padding:2px; }
+  #tira { flex:1; display:flex; align-items:center; justify-content:center; min-height:0; }
+  #tablero { display:grid; grid-template-columns:repeat(8,1fr); width:min(94vw,94vh,460px); aspect-ratio:1;
+    border-radius:8px; overflow:hidden; }
+  .casilla { display:flex; align-items:center; justify-content:center; font-size:min(8vw,44px); cursor:pointer; }
+  .clara { background:#c8c8d8; } .oscura { background:#5a5a78; }
+  .sel { outline:3px solid #7c6cff; outline-offset:-3px; }
+  .movible { box-shadow: inset 0 0 0 3px #4cd97c88; }
+  .ultimo { box-shadow: inset 0 0 0 3px #7c6cff66; }
+  #nivel { background:#1a1a2a; color:#e8e8f0; border:none; border-radius:6px; padding:4px; font-size:12px; }
+</style>
+</head>
+<body>
+<div id="barra">
+  <span>Tú: blancas</span>
+  <span>
+    <select id="nivel">
+      <option value="250">Fácil</option>
+      <option value="700" selected>Normal</option>
+      <option value="1500">Difícil</option>
+    </select>
+    <button id="nueva">↻ Nueva</button>
+    <button id="girar">⇅ Girar</button>
+  </span>
+</div>
+<div id="estado">Toca una pieza y luego su destino.</div>
+<div id="tira"><div id="tablero"></div></div>
+<script src="./chess.js"></script>
+<script>
+/* lozza v9 (build release con pesos NNUE embebidos) corre en un Web Worker
+   clásico same-origin (new Worker con URL, sin blob). La build v11 dev del
+   repo llama a fs.readFileSync al inicializar y crashea en navegador/WebView. */
+const PIECES = { p:'♟', n:'♞', b:'♝', r:'♜', q:'♛', k:'♚', P:'♙', N:'♘', B:'♗', R:'♖', Q:'♕', K:'♔' };
+const juego = new Chess();
+let sel = null, girado = false, pensando = false, ultimo = null;
+let lineaSalida = '';
+const tablero = document.getElementById('tablero');
+const estado = document.getElementById('estado');
+
+function avisar(clave, datos) {
+  try { parent.postMessage({ juego:'ajedrez', clave, datos: datos || {} }, '*'); } catch (e) { }
+}
+function avisarEstado(extra) {
+  try { parent.postMessage({ juego:'ajedrez', clave:'estado',
+    resumen: `Partida de ajedrez en curso${extra ? ' — ' + extra : ''}. Jugadas: ${Math.ceil(juego.history().length/2)}.` }, '*'); } catch (e) { }
+}
+
+const motor = new Worker('./lozza.js');
+motor.onmessage = (e) => {
+  const s = String(e.data);
+  lineaSalida += s + '\n';
+  const m = lineaSalida.match(/bestmove\s+(\S+)/);
+  if (m) {
+    lineaSalida = '';
+    pensando = false;
+    if (m[1] && m[1] !== '(none)') {
+      const mv = juego.move({ from: m[1].slice(0,2), to: m[1].slice(2,4), promotion: m[1][4] || 'q' });
+      if (mv) {
+        ultimo = { from: mv.from, to: mv.to };
+        if (mv.captured) avisar('captura_ia', { pieza: mv.captured });
+        if (juego.in_check()) avisar('jaque');
+        avisarEstado('Aria acaba de jugar ' + mv.san);
+      }
+    }
+    render();
+  }
+};
+
+motor.postMessage('uci');
+motor.postMessage('isready');
+motor.postMessage('ucinewgame');
+
+function pensar() {
+  if (pensando || juego.game_over()) return;
+  pensando = true;
+  estado.textContent = 'Aria está pensando…';
+  motor.postMessage('position fen ' + juego.fen());
+  motor.postMessage('go movetime ' + document.getElementById('nivel').value);
+}
+
+function render() {
+  tablero.innerHTML = '';
+  const filas = [...'87654321'];
+  const cols = girado ? [...'hgfedcba'] : [...'abcdefgh'];
+  for (const f of filas) {
+    for (const c of cols) {
+      const sq = c + f;
+      const d = document.createElement('div');
+      d.className = 'casilla ' + (((+f + c.charCodeAt(0)) % 2) ? 'clara' : 'oscura');
+      const p = juego.get(sq);
+      d.textContent = p ? PIECES[p.color === 'w' ? p.type.toUpperCase() : p.type] : '';
+      if (sel === sq) d.classList.add('sel');
+      if (ultimo && (ultimo.from === sq || ultimo.to === sq)) d.classList.add('ultimo');
+      if (sel && juego.moves({ square: sel, verbose: true }).some(m => m.to === sq)) d.classList.add('movible');
+      d.onclick = () => toca(sq);
+      tablero.appendChild(d);
+    }
+  }
+  if (juego.game_over()) {
+    let t = 'Tablas.';
+    if (juego.in_checkmate()) {
+      if (juego.turn() === 'w') { t = 'Jaque mate: ganó Aria.'; avisar('perdiste'); }
+      else { t = '¡Jaque mate! Ganaste.'; avisar('ganaste'); }
+    }
+    estado.textContent = t + ' Toca ↻ Nueva.';
+    avisarEstado(t);
+  } else if (juego.in_check()) estado.textContent = '¡Jaque!';
+}
+
+function toca(sq) {
+  if (pensando || juego.game_over()) return;
+  if (juego.turn() !== 'w') return;
+  const p = juego.get(sq);
+  if (sel) {
+    const mv = juego.move({ from: sel, to: sq, promotion: 'q' });
+    if (mv) {
+      ultimo = { from: mv.from, to: mv.to };
+      sel = null;
+      if (mv.captured) avisar('captura_tu', { pieza: mv.captured });
+      if (juego.in_check()) avisar('jaque');
+      avisarEstado('El usuario acaba de jugar ' + mv.san);
+      render();
+      pensar();
+      return;
+    }
+  }
+  sel = (p && p.color === 'w') ? sq : null;
+  render();
+}
+
+document.getElementById('nueva').onclick = () => {
+  juego.reset(); sel = null; ultimo = null; pensando = false;
+  motor.postMessage('ucinewgame');
+  estado.textContent = 'Toca una pieza y luego su destino.';
+  avisar('inicio');
+  render();
+};
+document.getElementById('girar').onclick = () => { girado = !girado; render(); };
+
+avisar('inicio');
+render();
+</script>
+</body>
+</html>
