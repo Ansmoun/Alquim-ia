@@ -7,6 +7,9 @@ object LlamaEngine {
     @Volatile
     var escuchaTokens: ((String, String) -> Unit)? = null
 
+    @Volatile
+    var escuchaEstado: ((String, String) -> Unit)? = null
+
     fun cargar(): Boolean {
         if (cargada) return true
         return try {
@@ -31,5 +34,10 @@ object LlamaEngine {
     @JvmStatic
     fun reportToken(id: String, pieza: String) {
         escuchaTokens?.invoke(id, pieza)
+    }
+
+    @JvmStatic
+    fun reportEstado(id: String, estado: String) {
+        escuchaEstado?.invoke(id, estado)
     }
 }

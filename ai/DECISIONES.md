@@ -152,6 +152,62 @@ Correcciones:
      ~30 MB) vía JNI para similitud vectorial. Los recuerdos relevantes se
      inyectan en el system prompt de cada conversación.
 
+### D13 — Patrón de plantillas adoptado de las apps OSS (v4.2, 2026-12-11)
+
+**Mandato del usuario**: dejar de intuir; analizar cómo lo resuelven las apps
+Android de IA local de código abierto; eliminar el parser/fallbacks por modelo
+(viola la condición data-driven de no recompilar al agregar modelos).
+
+**Análisis del código real de los proyectos de referencia**:
+
+1. **llama-server (llama.cpp)** — el camino contra el que se comparó todo:
+   `common_chat_templates_init(model, "")` lee `tokenizer.chat_template` del GGUF
+   y `common_chat_templates_apply(tmpls, inputs)` con `use_jinja = true` lo
+   renderiza con el **motor Jinja real de llama.cpp** (`common/jinja`). Tokeniza
+   el prompt renderizado con `common_tokenize(vocab, prompt, add_special=false,
+   parse_special=true)` (tools/server/server-chat.cpp:820). Cero código por modelo.
+2. **Ejemplo oficial llama.cpp/examples/llama.android** (JNI `ai_chat.cpp`):
+   `common_chat_templates_init` + `common_chat_format_single`; loop de
+   decodificación con caché de tokens UTF-8 partidos (`cached_token_chars` +
+   `is_valid_utf8`) antes de crear el `jstring` — patrón que copiamos para el
+   streaming.
+3. **llama.rn (motor de PocketPal AI y ChatterUI)**, cpp/rn-llama.cpp:696 y 858:
+   `templates = common_chat_templates_init(model, params.chat_template)` al cargar
+   y `getFormattedChatWithJinja → common_chat_templates_apply(inputs.use_jinja=true)`
+   para chatear. Es exactamente el mismo camino de llama-server.
+
+**Decisión (v4.2)**: reemplazar `construir_prompt` en C++ por ese patrón exacto
+(`cpp/prompt-builder.h`):
+- `common_chat_templates_init(model, "")` → plantilla desde el GGUF; la que use
+  cada modelo (LFM2 `<|startoftext|>`, Granite, ChatML, …) se renderiza sola.
+- `common_chat_templates_apply(use_jinja=true, add_generation_prompt=true)` →
+  prompt; tokenizado igual que llama-server.
+- **Borrados** todos los fallbacks hardcodeados LFM2/ChatML de v4.1 (violación).
+- Excepciones blindadas: `common_chat_templates_init` **lanza** con plantillas
+  inválidas (verificado en test host) → se captura y devuelta como `error` JSON,
+  nunca propaga al JNI.
+- Contrato JNI sin cambios (roles/contenidos → completion) + `reportEstado` nuevo
+  para telemetría de etapas en el UI (prompt N tokens, generando, tok/s).
+
+**Prueba real en sandbox** (no solo compilar): `cpp/test/prompt-builder-test.cpp`
+enlaza el `common` real de llama.cpp compilado para x86 y verifica: render de la
+plantilla LFM2 (startoftext), render ChatML, error controlado con plantilla rota
+(sin abortar), mensajes vacíos. 4/4 PASS. El motor Jinja es el mismo código que
+corre en el teléfono, y es el mismo que produjo los 12.5 tok/s de llama-server
+con LFM2.5 en ese teléfono (prueba F01–F03).
+
+**Además**: la build nativa salía en **Debug (-O0)**: `libllama.so` pesaba 11.4 MB
+y la inferencia corría varias veces más lenta que la de Termux (Release). Ahora
+`-DCMAKE_BUILD_TYPE=Release` (libllama 4.7 MB, APK 31 MB). Robustez Kotlin: catch
+`Throwable` en chat()/loadModel() + `finally { generando.set(false) }` +
+`@Volatile engineHandle`, para que un error nativo nunca deje los "3 puntos"
+colgados sin error.
+
+Referencias: llama.cpp `common/chat.h` (common_chat_templates_init/apply),
+`tools/server/server-chat.cpp:820`,
+`examples/llama.android/lib/src/main/cpp/ai_chat.cpp`,
+github.com/mybigday/llama.rn `cpp/rn-llama.cpp` (usado por PocketPal AI y ChatterUI).
+
 ---
 
 ## 2. Fallos encontrados y cómo se resolvieron
@@ -177,12 +233,20 @@ Correcciones:
 | F17 | Pong aburrido y horizontal en una app vertical | Orientación equivocada y sin gracia; además el canvas sin `width:100%` dentro de un flex `align-items:center` tomaba tamaño intrínseco | v4: vertical (paleta abajo) con power-ups y niveles; `width:100%` en el canvas |
 | F18 | Minijuegos sin la IA | No se entendió la premisa: la IA debe ser oponente/participante, reaccionar a las jugadas (gesto, voz, frase) y poder conversarse durante la partida | v4: cada juego publica eventos al parent; index.html los traduce a gestos/TTS/frases generadas por el LLM con contexto de partida; chat lateral en la vista de juego |
 | F19 | Descargas de GGUF fallidas con el Download Manager de Android | Download Manager no fiable en crDroid | Usuario cambió a 1DM |
-| F20 | La IA nunca responde: "3 puntos" infinitos sin texto ni error (todos los modelos) | **Bug JNI**: `reportar_token` pasaba 1 argumento a un método de 2 (`reportToken(id, pieza)`) → UB: tokens descartados por `id` inválido y callback que moría a mitad de generación; agravado por plantilla ChatML hardcodeada (LFM2.5/Granite no la usan) | v4.1: JNI con 2 argumentos + `ExceptionCheck`; prompt vía `llama_chat_apply_template` con la plantilla del GGUF + fallbacks LFM2/ChatML; watchdog 180 s; `primer_ms` y plantilla usada en Diag; test Robolectric del contrato |
+| F20 | La IA nunca responde: "3 puntos" infinitos sin texto ni error (todos los modelos) | **Bug JNI**: `reportar_token` pasaba 1 argumento a un método de 2 (`reportToken(id, pieza)`) → UB: tokens descartados por `id` inválido y callback que moría a mitad de generación; agravado por plantilla ChatML hardcodeada (LFM2.5/Granite no la usan) y build nativa **Debug -O0** (varias veces más lenta que Termux) | v4.1: JNI con 2 argumentos + `ExceptionCheck`; watchdog 180 s; `primer_ms` en Diag. v4.2 (D13): prompt vía el motor Jinja real de llama.cpp con la plantilla del GGUF (mismo camino que llama-server/llama.rn), **fallbacks por modelo eliminados**, build nativa Release, catch Throwable + finally en chat(), `@Volatile engineHandle`, telemetría `onChatEstado` en el UI; test host 4/4 del render Jinja |
 
 ---
 
 ## 3. Estado y siguiente orden acordado (2026-12-11)
 
+- **v4.2 entregada (D13)**: patrón de plantillas de las apps OSS (llama-server /
+  llama.android / llama.rn) en el JNI; sin código por modelo; build nativa
+  Release; telemetría de etapas en el UI. Tests: host 4/4 (render Jinja),
+  Robolectric 5/5, E2E ~50 PASS, APK 31 MB.
+- **Pendiente crítico**: probar en el teléfono — si vuelve a fallar, la pestaña
+  Diag ahora muestra la etapa exacta (`chat: enviando N mensajes`, plantilla
+  usada, primer token) y el UI muestra estado real (`onChatEstado`) en vez de
+  puntos mudos.
 - **v4 entregada**: interfaz por vistas con transiciones (chat/juegos/ajustes),
   vista de juego fullscreen con chat lateral "hablar con Aria mientras juegas",
   los 4 minijuegos reimplementados (F14/F15/F16/F17), fondo propio guardado en

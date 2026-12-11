@@ -39,6 +39,7 @@ class MainActivity : Activity() {
     private var micPendiente = false
     private val executor = Executors.newSingleThreadExecutor()
     private val generando = AtomicBoolean(false)
+    @Volatile
     private var engineHandle: Long = 0L
     private var importTargetName: String? = null
 
@@ -66,6 +67,14 @@ class MainActivity : Activity() {
                 json.put("id", id)
                 json.put("pieza", pieza)
                 evaluarJs("window.onChatToken && window.onChatToken(${json.toString()})")
+            } catch (_: Exception) { }
+        }
+        LlamaEngine.escuchaEstado = { id, estado ->
+            val json = JSONObject()
+            try {
+                json.put("id", id)
+                json.put("estado", estado)
+                evaluarJs("window.onChatEstado && window.onChatEstado(${json.toString()})")
             } catch (_: Exception) { }
         }
         logDiag("app iniciada (puente ${VERSION_PUENTE})")
@@ -179,9 +188,17 @@ class MainActivity : Activity() {
                             "error"
                         } else {
                             logDiag("cargando modelo ${modelo.name}…")
+                            runOnUiThread {
+                                webView.evaluateJavascript("window.onEngineStatus('cargando')", null)
+                            }
                             val t0 = System.currentTimeMillis()
-                            val h = LlamaEngine.loadModel(
-                                modelo.absolutePath, registry.contextoActivo(), 4)
+                            val h = try {
+                                LlamaEngine.loadModel(
+                                    modelo.absolutePath, registry.contextoActivo(), 4)
+                            } catch (e: Throwable) {
+                                logDiag("ERROR nativo loadModel: ${e.javaClass.simpleName}: ${e.message}")
+                                0L
+                            }
                             val dt = System.currentTimeMillis() - t0
                             if (h != 0L) {
                                 engineHandle = h
@@ -194,8 +211,8 @@ class MainActivity : Activity() {
                         }
                     }
                 }
-            } catch (e: Exception) {
-                logDiag("ERROR cargando modelo: ${e.message}")
+            } catch (e: Throwable) {
+                logDiag("ERROR cargando modelo: ${e.javaClass.simpleName}: ${e.message}")
                 "error"
             }
             runOnUiThread { onDone(respuesta) }
@@ -310,34 +327,38 @@ class MainActivity : Activity() {
                             roles.add(m.optString("role", "user"))
                             contenidos.add(m.optString("content", ""))
                         }
-                        val bruto = LlamaEngine.completion(
-                            engineHandle, id,
-                            roles.toTypedArray(), contenidos.toTypedArray(),
-                            maxTokens, temperature)
-                        generando.set(false)
-                        val json = JSONObject(bruto)
-                        if (json.has("error")) {
-                            respuesta.put("error", json.getString("error"))
-                            logDiag("chat: error del motor: ${json.getString("error")}")
-                        } else {
-                            val texto = json.optString("texto", "")
-                            val tokens = json.optInt("tokens", 0)
-                            val ms = json.optLong("ms", 0)
-                            val primerMs = json.optLong("primer_ms", ms)
-                            if (tokens > 0 && ms > 0) {
-                                ultimoRendimiento.put("tokens", tokens)
-                                ultimoRendimiento.put("ms", ms)
-                                ultimoRendimiento.put("tps", String.format(Locale.US, "%.1f", tokens * 1000.0 / ms))
+                        logDiag("chat: enviando ${roles.size} mensajes al motor")
+                        try {
+                            val bruto = LlamaEngine.completion(
+                                engineHandle, id,
+                                roles.toTypedArray(), contenidos.toTypedArray(),
+                                maxTokens, temperature)
+                            val json = JSONObject(bruto)
+                            if (json.has("error")) {
+                                respuesta.put("error", json.getString("error"))
+                                logDiag("chat: error del motor: ${json.getString("error")}")
+                            } else {
+                                val texto = json.optString("texto", "")
+                                val tokens = json.optInt("tokens", 0)
+                                val ms = json.optLong("ms", 0)
+                                val primerMs = json.optLong("primer_ms", ms)
+                                if (tokens > 0 && ms > 0) {
+                                    ultimoRendimiento.put("tokens", tokens)
+                                    ultimoRendimiento.put("ms", ms)
+                                    ultimoRendimiento.put("tps", String.format(Locale.US, "%.1f", tokens * 1000.0 / ms))
+                                }
+                                logDiag("chat: $tokens tokens en ${ms / 1000.0}s " +
+                                    "(prompt ${json.optInt("prompt_n", -1)} tok, primer token: ${primerMs}ms, " +
+                                    "plantilla: ${json.optString("plantilla", "?")})")
+                                respuesta.put("content", texto)
                             }
-                            logDiag("chat: $tokens tokens en ${ms / 1000.0}s " +
-                                "(primer token: ${primerMs}ms, plantilla: ${json.optString("plantilla", "?")})")
-                            respuesta.put("content", texto)
+                        } finally {
+                            generando.set(false)
                         }
                     }
-                } catch (e: Exception) {
-                    generando.set(false)
-                    respuesta.put("error", e.message ?: "error del motor")
-                    logDiag("chat: excepción: ${e.message}")
+                } catch (e: Throwable) {
+                    respuesta.put("error", e.message ?: "error del motor (${e.javaClass.simpleName})")
+                    logDiag("chat: excepción: ${e.javaClass.simpleName}: ${e.message}")
                 }
                 runOnUiThread {
                     webView.evaluateJavascript(
@@ -419,7 +440,7 @@ class MainActivity : Activity() {
         private const val REQ_IMPORT = 1001
         private const val REQ_MIC = 1002
         private const val HOST_ASSETS = "appassets.local"
-        const val VERSION_PUENTE = "4.0.0"
+        const val VERSION_PUENTE = "4.2.0"
         const val FONDO_USUARIO = "fondo-usuario.jpg"
     }
 }

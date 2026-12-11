@@ -66,6 +66,18 @@ class BootTest {
     }
 
     @Test
+    fun reportEstadoEnviaIdYEstado() {
+        val recibidos = mutableListOf<Pair<String, String>>()
+        LlamaEngine.escuchaEstado = { id, estado -> recibidos.add(id to estado) }
+        try {
+            LlamaEngine.reportEstado("r1", "generando")
+            assertEquals(listOf("r1" to "generando"), recibidos)
+        } finally {
+            LlamaEngine.escuchaEstado = null
+        }
+    }
+
+    @Test
     fun versionYDiagnostico() {
         val controller = Robolectric.buildActivity(MainActivity::class.java)
         controller.setup()

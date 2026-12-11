@@ -1,12 +1,15 @@
 #include <jni.h>
-#include <algorithm>
 #include <string>
 #include <vector>
 #include <atomic>
 #include <chrono>
 #include <cstdio>
 #include <ctime>
+#include <mutex>
 #include "llama.h"
+#include "common.h"
+#include "chat.h"
+#include "prompt-builder.h"
 
 namespace {
 
@@ -20,9 +23,11 @@ struct Session {
 };
 
 std::atomic<bool> g_cancelar{false};
+std::once_flag g_backend_once;
 
 jclass g_clase_engine = nullptr;
 jmethodID g_mid_token = nullptr;
+jmethodID g_mid_estado = nullptr;
 
 std::string to_std(JNIEnv * env, jstring s) {
     if (!s) return {};
@@ -55,18 +60,36 @@ std::string utf8_sano(const std::string & entrada) {
     return out;
 }
 
+// true si la cadena termina en frontera de carácter UTF-8 (los tokens partidos
+// se acumulan y se emiten completos, como hace el ejemplo oficial llama.android).
+bool utf8_completo(const std::string & s) {
+    for (size_t i = s.size(); i > 0 && i + 4 > s.size(); i--) {
+        unsigned char c = (unsigned char) s[i - 1];
+        if ((c & 0xC0) == 0x80) continue;
+        size_t len = (c < 0x80) ? 1 : ((c & 0xE0) == 0xC0) ? 2 : ((c & 0xF0) == 0xE0) ? 3 : 4;
+        return (s.size() - (i - 1)) >= len;
+    }
+    return true;
+}
+
 void reportar_token(JNIEnv * env, jstring jid, const std::string & pieza) {
     if (!env || !g_clase_engine || !g_mid_token) return;
     jstring jpieza = env->NewStringUTF(utf8_sano(pieza).c_str());
     if (!jpieza) return;
-    // reportToken(id, pieza): SIEMPRE los 2 argumentos; faltaba el id y JNI leía
-    // un registro con basura como jstring (tokens caídos / muerte del hilo).
     env->CallStaticVoidMethod(g_clase_engine, g_mid_token, jid, jpieza);
     if (env->ExceptionCheck()) env->ExceptionClear();
     env->DeleteLocalRef(jpieza);
 }
 
-// Lee un jobjectArray de jstrings.
+void reportar_estado(JNIEnv * env, jstring jid, const std::string & estado) {
+    if (!env || !g_clase_engine || !g_mid_estado) return;
+    jstring jestado = env->NewStringUTF(estado.c_str());
+    if (!jestado) return;
+    env->CallStaticVoidMethod(g_clase_engine, g_mid_estado, jid, jestado);
+    if (env->ExceptionCheck()) env->ExceptionClear();
+    env->DeleteLocalRef(jestado);
+}
+
 std::vector<std::string> a_vector(JNIEnv * env, jobjectArray arr) {
     std::vector<std::string> out;
     if (!arr) return out;
@@ -80,63 +103,16 @@ std::vector<std::string> a_vector(JNIEnv * env, jobjectArray arr) {
     return out;
 }
 
-// Prompt con la plantilla Jinja embebida del GGUF (tokenizador.chat_template),
-// como hace llama-server. Fallbacks: LFM2 (<|startoftext|>) y ChatML.
-// nombre_plantilla queda en "modelo" | "lfm2" | "chatml" para diagnóstico.
-std::string construir_prompt(const llama_model * model,
-                             const std::vector<std::string> & roles,
-                             const std::vector<std::string> & contenidos,
-                             std::string & nombre_plantilla) {
-    const size_t n = std::min(roles.size(), contenidos.size());
-    std::vector<llama_chat_message> msgs;
-    msgs.reserve(n);
-    for (size_t i = 0; i < n; i++) {
-        msgs.push_back({ roles[i].c_str(), contenidos[i].c_str() });
-    }
-
-    char tmpl_buf[16384];
-    const int32_t tlen = llama_model_meta_val_str(
-        model, "tokenizer.chat_template", tmpl_buf, sizeof(tmpl_buf));
-    const std::string tmpl = (tlen > 0) ? std::string(tmpl_buf, strnlen(tmpl_buf, sizeof(tmpl_buf))) : "";
-
-    if (!tmpl.empty()) {
-        std::vector<char> buf(std::max<size_t>(4096, tmpl.size() * 4 + 512));
-        int32_t escrito = llama_chat_apply_template(
-            tmpl.c_str(), msgs.data(), msgs.size(), true, buf.data(), (int32_t) buf.size());
-        if (escrito > (int32_t) buf.size()) {
-            buf.resize((size_t) escrito + 8);
-            escrito = llama_chat_apply_template(
-                tmpl.c_str(), msgs.data(), msgs.size(), true, buf.data(), (int32_t) buf.size());
-        }
-        if (escrito > 0) {
-            nombre_plantilla = "modelo";
-            return std::string(buf.data(), strnlen(buf.data(), buf.size()));
-        }
-    }
-
-    // llama_chat_apply_template solo soporta una lista fija de plantillas y no
-    // incluye la de LFM2: role\ncontenido\n\n, abierta con <|startoftext|>.
-    if (tmpl.find("startoftext") != std::string::npos) {
-        std::string p;
-        bool primero = true;
-        for (size_t i = 0; i < n; i++) {
-            if (roles[i] == "system" && primero) {
-                p += "<|startoftext|>" + contenidos[i] + "\n\n";
-            } else {
-                p += roles[i] + "\n" + contenidos[i] + "\n\n";
-            }
-            primero = false;
-        }
-        nombre_plantilla = "lfm2";
-        return p + "assistant\n\n";
-    }
-
-    std::string p;
-    for (size_t i = 0; i < n; i++) {
-        p += "<|im_start|>" + roles[i] + "\n" + contenidos[i] + "<|im_end|>\n";
-    }
-    nombre_plantilla = "chatml";
-    return p + "<|im_start|>assistant\n";
+void asegurar_callbacks(JNIEnv * env) {
+    if (g_clase_engine) return;
+    jclass local = env->FindClass("com/spes/ia/engine/LlamaEngine");
+    if (!local) return;
+    g_clase_engine = (jclass) env->NewGlobalRef(local);
+    env->DeleteLocalRef(local);
+    g_mid_token = env->GetStaticMethodID(
+        g_clase_engine, "reportToken", "(Ljava/lang/String;Ljava/lang/String;)V");
+    g_mid_estado = env->GetStaticMethodID(
+        g_clase_engine, "reportEstado", "(Ljava/lang/String;Ljava/lang/String;)V");
 }
 
 std::string json_escape(const std::string & s) {
@@ -162,7 +138,7 @@ std::string json_escape(const std::string & s) {
 extern "C" JNIEXPORT jlong JNICALL
 Java_com_spes_ia_engine_LlamaEngine_loadModel(
         JNIEnv * env, jobject, jstring jpath, jint context_size, jint threads) {
-    llama_backend_init();
+    std::call_once(g_backend_once, [] { llama_backend_init(); });
     auto mparams = llama_model_default_params();
     mparams.n_gpu_layers = 0;
     llama_model * model = llama_model_load_from_file(to_std(env, jpath).c_str(), mparams);
@@ -176,15 +152,7 @@ Java_com_spes_ia_engine_LlamaEngine_loadModel(
         llama_model_free(model);
         return 0;
     }
-    if (!g_clase_engine) {
-        jclass local = env->FindClass("com/spes/ia/engine/LlamaEngine");
-        if (local) {
-            g_clase_engine = (jclass) env->NewGlobalRef(local);
-            env->DeleteLocalRef(local);
-            g_mid_token = env->GetStaticMethodID(
-                g_clase_engine, "reportToken", "(Ljava/lang/String;Ljava/lang/String;)V");
-        }
-    }
+    asegurar_callbacks(env);
     return reinterpret_cast<jlong>(new Session{model, ctx});
 }
 
@@ -198,7 +166,8 @@ Java_com_spes_ia_engine_LlamaEngine_cancelar(JNIEnv *, jobject) {
     g_cancelar = true;
 }
 
-// Retorna JSON: {"texto":..., "tokens":N, "ms":M, "primer_ms":P} o {"error":...}
+// Retorna JSON: {"texto":..., "tokens":N, "ms":M, "primer_ms":P, "plantilla":...,
+// "prompt_n":K} o {"error":...}
 extern "C" JNIEXPORT jstring JNICALL
 Java_com_spes_ia_engine_LlamaEngine_completion(
         JNIEnv * env, jobject, jlong handle, jstring jid,
@@ -209,28 +178,26 @@ Java_com_spes_ia_engine_LlamaEngine_completion(
         return env->NewStringUTF("{\"error\":\"sesion invalida\"}");
     const std::vector<std::string> roles = a_vector(env, jroles);
     const std::vector<std::string> contenidos = a_vector(env, jcontenidos);
-    if (roles.empty() || roles.size() != contenidos.size())
-        return env->NewStringUTF("{\"error\":\"mensajes invalidos\"}");
-    std::string nombre_plantilla;
-    const std::string prompt = construir_prompt(
-        session->model, roles, contenidos, nombre_plantilla);
+
+    const PromptConstruido pc = construir_prompt(session->model, roles, contenidos);
+    if (!pc.ok)
+        return env->NewStringUTF(
+            ("{\"error\":\"" + json_escape(pc.error) + "\"}").c_str());
+
     g_cancelar = false;
     const auto t0 = std::chrono::steady_clock::now();
     const auto LIMITE = std::chrono::milliseconds(180000);
 
     const llama_vocab * vocab = llama_model_get_vocab(session->model);
-    const int n_tokens = -llama_tokenize(
-        vocab, prompt.c_str(), (int32_t) prompt.size(), nullptr, 0, true, true);
-    if (n_tokens <= 0)
+    // Tokenización idéntica a llama-server (add_special=false, parse_special=true).
+    std::vector<llama_token> tokens =
+        common_tokenize(vocab, pc.prompt, false, true);
+    if (tokens.empty())
         return env->NewStringUTF("{\"error\":\"prompt vacio\"}");
-    std::vector<llama_token> tokens((size_t) n_tokens);
-    if (llama_tokenize(vocab, prompt.c_str(), (int32_t) prompt.size(),
-                       tokens.data(), (int32_t) tokens.size(), true, true) < 0) {
-        return env->NewStringUTF("{\"error\":\"tokenize\"}");
-    }
+    const int prompt_n = (int) tokens.size();
 
     llama_memory_clear(llama_get_memory(session->ctx), 0);
-    llama_batch batch = llama_batch_get_one(tokens.data(), (int32_t) tokens.size());
+    llama_batch batch = llama_batch_get_one(tokens.data(), prompt_n);
 
     llama_sampler * sampler = llama_sampler_chain_init(llama_sampler_chain_default_params());
     llama_sampler_chain_add(sampler, llama_sampler_init_temp(temperature));
@@ -241,10 +208,12 @@ Java_com_spes_ia_engine_LlamaEngine_completion(
     llama_sampler_chain_add(sampler, llama_sampler_init_dist((uint32_t) time(nullptr)));
 
     std::string salida;
+    std::string pendiente;
     int generados = 0;
     long primer_ms = -1;
     std::string error;
-    std::string pendiente;
+    auto ultimo_aviso = std::chrono::steady_clock::now();
+
     for (int i = 0; i < max_tokens; i++) {
         if (g_cancelar) { error = "cancelado"; break; }
         const auto ahora = std::chrono::steady_clock::now();
@@ -261,13 +230,26 @@ Java_com_spes_ia_engine_LlamaEngine_completion(
         pendiente.append(pieza, (size_t) n);
         if (primer_ms < 0) {
             primer_ms = std::chrono::duration_cast<std::chrono::milliseconds>(
-                std::chrono::steady_clock::now() - t0).count();
+                ahora - t0).count();
+            reportar_estado(env, jid, "generando");
         }
-        // Reporta en frases/palabras para no ahogar el puente JS.
+        // Avisos de vida cada ~2 s mientras el usuario espera el primer stream.
+        if (ahora - ultimo_aviso > std::chrono::seconds(2) && pendiente.empty()) {
+            const double tps = generados * 1000.0 /
+                std::chrono::duration_cast<std::chrono::milliseconds>(
+                    ahora - t0).count();
+            char buf[64];
+            snprintf(buf, sizeof(buf), "procesando %.1f tok/s", tps);
+            reportar_estado(env, jid, buf);
+            ultimo_aviso = ahora;
+        }
+        // Emite en fronteras de palabra/byte y solo si no hay token UTF-8 partido.
         if (pendiente.size() >= 24 || pendiente.find(' ') != std::string::npos ||
             pendiente.find('\n') != std::string::npos) {
-            reportar_token(env, jid, pendiente);
-            pendiente.clear();
+            if (utf8_completo(pendiente)) {
+                reportar_token(env, jid, pendiente);
+                pendiente.clear();
+            }
         }
         batch = llama_batch_get_one(&tok, 1);
     }
@@ -285,7 +267,8 @@ Java_com_spes_ia_engine_LlamaEngine_completion(
         json += "\"tokens\":" + std::to_string(generados) + ",";
         json += "\"ms\":" + std::to_string(ms) + ",";
         json += "\"primer_ms\":" + std::to_string(primer_ms < 0 ? ms : primer_ms) + ",";
-        json += "\"plantilla\":\"" + nombre_plantilla + "\"";
+        json += "\"prompt_n\":" + std::to_string(prompt_n) + ",";
+        json += "\"plantilla\":\"" + pc.plantilla + "\"";
     }
     json += "}";
     return env->NewStringUTF(json.c_str());

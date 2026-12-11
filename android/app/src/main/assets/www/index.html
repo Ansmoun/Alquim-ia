@@ -72,6 +72,8 @@
     animation:saltar 1.2s infinite; }
   .escribiendo i:nth-child(2) { animation-delay:.15s; }
   .escribiendo i:nth-child(3) { animation-delay:.3s; }
+  .escribiendo .estado { font-size:11px; color:var(--muted); margin-left:4px;
+    white-space:nowrap; overflow:hidden; text-overflow:ellipsis; max-width:60vw; }
   @keyframes saltar { 0%,60%,100% { transform:none; opacity:.5; } 30% { transform:translateY(-5px); opacity:1; } }
 
   .fila-input { display:flex; gap:8px; padding:8px 12px calc(10px + env(safe-area-inset-bottom));
@@ -200,7 +202,7 @@
     <div class="pill" id="status"><span class="dot"></span><span id="status-text">iniciando…</span></div>
   </div>
   <div class="zona-msgs" id="messages"></div>
-  <div class="escribiendo" id="escribiendo"><i></i><i></i><i></i></div>
+  <div class="escribiendo" id="escribiendo"><i></i><i></i><i></i><span class="estado" id="estado-escribiendo"></span></div>
   <div class="fila-input">
     <button class="btn off" id="mic">🎙</button>
     <input id="input" placeholder="Escribe algo…" autocomplete="off">
@@ -252,7 +254,7 @@
   <iframe id="juego-frame"></iframe>
   <div id="juego-chat">
     <div class="zona-msgs" id="mensajes-juego"></div>
-    <div class="escribiendo" id="escribiendo-juego"><i></i><i></i><i></i></div>
+    <div class="escribiendo" id="escribiendo-juego"><i></i><i></i><i></i><span class="estado" id="estado-escribiendo-juego"></span></div>
     <div class="fila-input">
       <button class="btn off" id="mic-juego">🎙</button>
       <input id="input-juego" placeholder="Dile algo a Aria…" autocomplete="off">
@@ -606,7 +608,8 @@ function setStatus(text, modo) {
   }
 }
 const STATUS_TXT = { listo: ['motor listo', 'ok'], sin_modelo: ['sin modelo — importa uno en ⚙️', 'err'],
-  modelo_pendiente: ['modelo cargando…', ''], generando: ['escribiendo…', 'ok'], error: ['error de motor', 'err'] };
+  modelo_pendiente: ['modelo cargando…', ''], cargando: ['cargando modelo…', ''],
+  generando: ['escribiendo…', 'ok'], error: ['error de motor', 'err'] };
 
 function refrescarEstado() {
   if (!tieneBridge) { setStatus('sin puente nativo', 'err'); return; }
@@ -641,6 +644,15 @@ function bridgeChat(id, messages, maxTokens, temperature) {
 window.onChatResult = (id, json) => {
   const r = pending[id];
   if (r) { delete pending[id]; r(json); }
+};
+window.onChatEstado = (json) => {
+  try { if (typeof json === 'string') json = JSON.parse(json); } catch (e) { return; }
+  if (!streaming || streaming.id !== json.id) return;
+  const txt = json.estado || '';
+  for (const eid of ['estado-escribiendo', 'estado-escribiendo-juego']) {
+    const el = $(eid);
+    if (el) el.textContent = txt;
+  }
 };
 window.onChatToken = (json) => {
   try { if (typeof json === 'string') json = JSON.parse(json); } catch (e) { return; }
@@ -684,6 +696,10 @@ async function sendCtx(ctx) {
       c.send.textContent = '➤';
       c.send.classList.remove('generando');
       c.escribiendo.classList.remove('on');
+    }
+    for (const eid of ['estado-escribiendo', 'estado-escribiendo-juego']) {
+      const el = $(eid);
+      if (el) el.textContent = '';
     }
     refrescarEstado();
   };
