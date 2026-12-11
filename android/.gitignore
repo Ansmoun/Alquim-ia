@@ -7,3 +7,4 @@ app/src/main/assets/www/idle.vrma
 .gradle/
 webtest/captura-*.png
 .kotlin/
+__pycache__/

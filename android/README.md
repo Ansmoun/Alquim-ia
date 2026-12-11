@@ -96,3 +96,29 @@ M4: editor visual). Formato:
 - `app/src/test/java/com/spes/ia/BootTest.kt`: arranca MainActivity en la JVM
   con Robolectric y valida el puente — corre con
   `gradle testDebugUnitTest --no-daemon`; se ejecuta antes de cada APK nuevo.
+
+## M3 — Animaciones y apariencia (implementado)
+
+- **Animaciones reales**: 12 clips `.vrma` precargados en `www/anims/` (pack MIT de
+  [tk256ailab/vrm-viewer](https://github.com/tk256ailab/vrm-viewer) + idle del proyecto).
+  Reproducción con crossfade (`AnimationMixer`): el idle corre de base, los gestos son
+  one-shot y vuelven a idle solos.
+- **Emoción → gesto**: la IA elige gesto según la emoción de su respuesta
+  (happy→aplaudos, sad→triste, angry→enojada, relaxed→relajada, surprised→sorprendida).
+  Al esperar respuesta hace el gesto "pensando"; al abrir, saluda.
+- **Pestañas en ⚙**: Modelos / Voz / Animaciones / Fondo / Juegos.
+- **Fondo 2D**: 6 gradientes por defecto + carga de imagen propia (se guarda en
+  localStorage y persiste entre sesiones).
+- Licencias de assets: `www/anims/CREDITOS.md`.
+
+## M4 — Minijuegos (implementado)
+
+En ⚙ → Juegos, se abren a pantalla completa dentro de la app (sin salir):
+
+- **Pong** — arrastra la paleta, IA con dificultad progresiva, a 7 puntos.
+- **Ajedrez** — reglas con chess.js (BSD-2) e IA con lozza (MIT) en Web Worker,
+  3 niveles. Botón "cargar motor…" para usar cualquier motor UCI en JS propio.
+- **Poker** — 5-card draw contra la IA con apuestas, cambios de cartas y evaluador de manos.
+- **Ludo** — tablero completo, tú (rojo) contra 3 IA, capturas, casillas seguras y meta.
+
+Licencias: `www/juegos/CREDITOS.md`.
