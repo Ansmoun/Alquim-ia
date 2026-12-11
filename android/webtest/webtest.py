@@ -92,7 +92,25 @@ def main():
         chequear("panel abre", pagina.evaluate("document.getElementById('settings').classList.contains('open')"))
         n_modelos = pagina.locator("#lista-modelos .model").count()
         chequear("lista de modelos renderiza (2)", n_modelos == 2, f"hay {n_modelos}")
+        print("— voces (M2) —")
+        pagina.wait_for_function(
+            "document.querySelectorAll('#voz-select option').length >= 2", timeout=5000)
+        n_voces = pagina.locator("#voz-select option").count()
+        chequear("selector de voces poblado (2)", n_voces == 2, f"hay {n_voces}")
+        pagina.select_option("#voz-select", "es-us-x-apa-network")
+        pagina.wait_for_timeout(200)
+        cfg = pagina.evaluate("window.__mockBridge.llamadas.ttsConfigurar")
+        chequear("ttsConfigurar llega al puente con voz elegida",
+                 len(cfg) >= 1 and cfg[-1][0] == 'es-us-x-apa-network', str(cfg[-1:]) )
+        pagina.fill("#voz-rate", "1.2")
+        pagina.dispatch_event("#voz-rate", "input")
+        pagina.wait_for_timeout(150)
+        cfg = pagina.evaluate("window.__mockBridge.llamadas.ttsConfigurar")
+        chequear("velocidad 1.2 aplicada", any(abs(c[1] - 1.2) < 0.01 for c in cfg), str(cfg))
+        pagina.click("#tts-btn")
+        chequear("botón TTS activado", pagina.evaluate("!document.getElementById('tts-btn').classList.contains('off')"))
         pagina.click("#settings-btn")
+        pagina.wait_for_timeout(200)
 
         print("— chat —")
         pagina.fill("#input", "hola, ¿quién eres?")
@@ -118,7 +136,34 @@ def main():
         chequear("mensajes llegan al puente (system+user)",
                  llamadas >= 1 and pagina.evaluate("window.__mockBridge.historial[0][0].role") == "system",
                  f"{llamadas} llamadas")
+        pagina.wait_for_function(
+            "window.__mockBridge.llamadas.ttsHablar.length >= 1", timeout=10000)
+        hablados = pagina.evaluate("window.__mockBridge.llamadas.ttsHablar")
+        chequear("TTS nativo habla la respuesta", len(hablados) >= 1 and "emoción" not in hablados[0],
+                 str(hablados[:1]))
+        pagina.wait_for_function("window.__mockBridge.llamadas.ttsFin >= 1", timeout=15000)
+        chequear("TTS termina y notifica (onTtsFin)", True)
         pagina.screenshot(path=str(Path(__file__).parent / "captura-chat.png"))
+
+        print("— micrófono (STT nativo) —")
+        pagina.wait_for_function("!document.getElementById('send').disabled", timeout=60000)
+        pagina.click("#mic")
+        try:
+            pagina.wait_for_function(
+                """() => {
+                  const bots = document.querySelectorAll('.msg.bot');
+                  const users = document.querySelectorAll('.msg.user');
+                  return users.length >= 2 && bots.length >= 2;
+                }""", timeout=35000)
+            ok = True
+        except Exception:
+            ok = False
+        chequear("voz reconocida se envía sola", ok)
+        ultimo_user = pagina.evaluate(
+            "(() => { const u = document.querySelectorAll('.msg.user'); return u[u.length-1].textContent; })()")
+        chequear("transcripción correcta", "quién eres" in ultimo_user, ultimo_user)
+        chequear("sttIniciar llamado una vez",
+                 pagina.evaluate("window.__mockBridge.llamadas.sttIniciar") == 1)
 
         navegador.close()
 

@@ -14,6 +14,8 @@ import android.widget.Toast
 import com.spes.ia.engine.LlamaEngine
 import com.spes.ia.engine.ModelRegistry
 import com.spes.ia.rules.RuleEngine
+import com.spes.ia.voz.SttManager
+import com.spes.ia.voz.TtsManager
 import org.json.JSONArray
 import org.json.JSONObject
 import java.util.concurrent.Executors
@@ -23,6 +25,9 @@ class MainActivity : Activity() {
     private lateinit var webView: WebView
     private lateinit var registry: ModelRegistry
     private lateinit var rules: RuleEngine
+    private lateinit var tts: TtsManager
+    private lateinit var stt: SttManager
+    private var micPendiente = false
     private val executor = Executors.newSingleThreadExecutor()
     private var engineHandle: Long = 0L
     private var importTargetName: String? = null
@@ -34,6 +39,8 @@ class MainActivity : Activity() {
         super.onCreate(savedInstanceState)
         registry = ModelRegistry(this)
         rules = RuleEngine(this)
+        tts = TtsManager(this) { evaluarJs(it) }
+        stt = SttManager(this) { evaluarJs(it) }
 
         webView = WebView(this)
         webView.settings.javaScriptEnabled = true
@@ -216,10 +223,64 @@ class MainActivity : Activity() {
 
         @JavascriptInterface
         fun escribirReglas(json: String): Boolean = rules.escribir(json)
+
+        @JavascriptInterface
+        fun ttsListar(): String = tts.listar()
+
+        @JavascriptInterface
+        fun ttsConfigurar(voz: String?, velocidad: Float, tono: Float): Boolean =
+            tts.configurar(voz, velocidad, tono)
+
+        @JavascriptInterface
+        fun ttsHablar(texto: String) = tts.hablar(texto)
+
+        @JavascriptInterface
+        fun ttsParar() = tts.parar()
+
+        @JavascriptInterface
+        fun sttDisponible(): Boolean = stt.disponible()
+
+        @JavascriptInterface
+        fun sttIniciar() {
+            val permiso = android.Manifest.permission.RECORD_AUDIO
+            if (checkSelfPermission(permiso) == android.content.pm.PackageManager.PERMISSION_GRANTED) {
+                stt.iniciar()
+            } else {
+                micPendiente = true
+                requestPermissions(arrayOf(permiso), REQ_MIC)
+            }
+        }
+
+        @JavascriptInterface
+        fun sttParar() = stt.parar()
+    }
+
+    private fun evaluarJs(expr: String) {
+        runOnUiThread { webView.evaluateJavascript(expr, null) }
+    }
+
+    override fun onRequestPermissionsResult(
+        requestCode: Int, permisos: Array<out String>, resultados: IntArray
+    ) {
+        super.onRequestPermissionsResult(requestCode, permisos, resultados)
+        if (requestCode != REQ_MIC) return
+        if (resultados.firstOrNull() == android.content.pm.PackageManager.PERMISSION_GRANTED && micPendiente) {
+            micPendiente = false
+            stt.iniciar()
+        } else {
+            evaluarJs("window.onEscuchaError && window.onEscuchaError(-1)")
+        }
+    }
+
+    override fun onDestroy() {
+        tts.liberar()
+        stt.liberar()
+        super.onDestroy()
     }
 
     companion object {
         private const val REQ_IMPORT = 1001
+        private const val REQ_MIC = 1002
         private const val HOST_ASSETS = "appassets.local"
     }
 }

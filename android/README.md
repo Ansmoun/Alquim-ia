@@ -73,3 +73,17 @@ M4: editor visual). Formato:
   nativas de llama.cpp por modelo.
 - Sin streaming de tokens (la respuesta llega completa al final).
 - Un modelo activo a la vez (regla de RAM); multi-rol llega con M3/M4.
+
+## M2 — Voz (implementado)
+
+- **TTS nativo** (`voz/TtsManager.kt`): Android TextToSpeech con voces del
+  sistema; callback `onRangeStart` por palabra para el labio-sync. La voz habla
+  en cuanto llega la respuesta (no espera el tipeo).
+- **Selector de voz** en ⚙: lista voces disponibles (idioma + nombre), control
+  de velocidad y tono; todo persiste en localStorage.
+- **STT nativo** (`voz/SttManager.kt`): SpeechRecognizer en es-ES con resultados
+  parciales; el transcripto se envía solo. Pide permiso RECORD_AUDIO al primer
+  uso. El RMS del micrófono anima la boca mientras escucha.
+- Labio-sync: por palabra (`onTtsRango`) en TTS nativo; Web Speech queda como
+  fallback solo fuera del APK.
+- Pendiente (M3+): voces Piper como paquete descargable.

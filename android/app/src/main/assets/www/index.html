@@ -91,6 +91,16 @@
   <div class="fila" style="display:flex;align-items:center;justify-content:space-between;font-size:13px;margin-top:6px;">
     <span>Voz (TTS)</span><button class="btn off" id="tts-btn" style="width:38px;height:38px;font-size:15px;">🔊</button>
   </div>
+  <h3>Voces</h3>
+  <select id="voz-select" style="width:100%;background:#1a1a2a;color:#e8e8f0;border:none;border-radius:6px;padding:6px;font-size:13px;"></select>
+  <div class="fila" style="justify-content:space-between;font-size:12px;margin-top:8px;">
+    <span>Velocidad</span><span id="voz-rate-v">1.0</span>
+  </div>
+  <input type="range" id="voz-rate" min="0.5" max="1.5" step="0.1" value="1" style="width:100%;">
+  <div class="fila" style="justify-content:space-between;font-size:12px;">
+    <span>Tono</span><span id="voz-pitch-v">1.0</span>
+  </div>
+  <input type="range" id="voz-pitch" min="0.5" max="1.5" step="0.1" value="1" style="width:100%;">
 </div>
 <div id="hint">Cargando avatar…</div>
 <div id="chat">
@@ -232,15 +242,33 @@ async function typeText(div, text) {
   const step = Math.max(1, Math.round(text.length / 120));
   for (let i = 0; i < text.length; i += step) {
     div.textContent = text.slice(0, i + step);
-    mouthOpen = 0.12 + Math.abs(Math.sin(performance.now() / 70)) * 0.25;
+    if (!ttsActive) mouthOpen = 0.12 + Math.abs(Math.sin(performance.now() / 70)) * 0.25;
     $('messages').scrollTop = $('messages').scrollHeight;
     await new Promise(r => setTimeout(r, 28));
   }
   div.textContent = text;
   if (!ttsActive) mouthOpen = 0;
 }
+let vozNativa = false;
+window.onTtsInicio = () => { ttsActive = true; };
+window.onTtsFin = () => { ttsActive = false; mouthOpen = 0; };
+
+function pulsoPalabra(len) {
+  const n = Math.max(2, Math.min(6, Math.round(len / 3) + 2));
+  let i = 0;
+  const paso = () => {
+    if (!ttsActive) { mouthOpen = 0; return; }
+    mouthOpen = 0.08 + Math.abs(Math.sin(i * 1.3)) * 0.32;
+    i++;
+    if (i < n) setTimeout(paso, 55);
+  };
+  paso();
+}
+
 function speak(text) {
-  if (!cfgTts || !('speechSynthesis' in window)) return;
+  if (!cfgTts) return;
+  if (tieneBridge && vozNativa) { Android.ttsHablar(text); return; }
+  if (!('speechSynthesis' in window)) return;
   speechSynthesis.cancel();
   const u = new SpeechSynthesisUtterance(text);
   u.lang = 'es-ES';
@@ -304,8 +332,8 @@ async function send() {
     const act = content.match(/\[acci[oó]n:\s*([a-záéíóúñ]+)\s*\]/i);
     if (act) content = content.replace(act[0], '').trim();
     history.push({ role: 'assistant', content });
-    await typeText(div, content);
     speak(content);
+    await typeText(div, content);
   } catch (e) {
     div.textContent = '⚠️ ' + e.message;
   } finally {
@@ -350,7 +378,7 @@ window.onModelImported = (ok) => { renderModelos(); refrescarEstado(); };
 
 $('settings-btn').addEventListener('click', () => {
   $('settings').classList.toggle('open');
-  if ($('settings').classList.contains('open')) { renderModelos(); refrescarEstado(); }
+  if ($('settings').classList.contains('open')) { renderModelos(); refrescarEstado(); renderVoz(); }
 });
 $('importar').addEventListener('change', () => {
   if ($('importar').files.length) setStatus('importando modelo…', false);
@@ -363,23 +391,104 @@ $('tts-btn').addEventListener('click', () => {
   cfgTts = !cfgTts;
   localStorage.setItem('tts', cfgTts ? '1' : '0');
   $('tts-btn').classList.toggle('off', !cfgTts);
-  if (!cfgTts) { speechSynthesis.cancel(); ttsActive = false; mouthOpen = 0; }
+  if (!cfgTts) {
+    if (tieneBridge) Android.ttsParar();
+    if ('speechSynthesis' in window) speechSynthesis.cancel();
+    ttsActive = false; mouthOpen = 0;
+  }
+});
+
+let vozSel = localStorage.getItem('voz') || null;
+let vozRate = parseFloat(localStorage.getItem('vozRate') || '1');
+let vozPitch = parseFloat(localStorage.getItem('vozPitch') || '1');
+
+function aplicarVoz() {
+  if (!tieneBridge || !vozNativa) return;
+  Android.ttsConfigurar(vozSel, vozRate, vozPitch);
+}
+function renderVoz() {
+  if (!tieneBridge || !vozNativa) return;
+  const sel = $('voz-select');
+  sel.innerHTML = '';
+  let voces = [];
+  try { voces = JSON.parse(Android.ttsListar()); } catch (e) { }
+  voces.sort((a, b) => (a.idioma + a.nombre).localeCompare(b.idioma + b.nombre));
+  for (const v of voces) {
+    const o = document.createElement('option');
+    o.value = v.nombre;
+    o.textContent = v.idioma + ' · ' + v.nombre.replace(/^.*-x-/, '') + (v.red ? ' (red)' : '');
+    if (v.nombre === vozSel) o.selected = true;
+    sel.appendChild(o);
+  }
+  sel.onchange = () => {
+    vozSel = sel.value || null;
+    localStorage.setItem('voz', vozSel || '');
+    aplicarVoz();
+  };
+  $('voz-rate').value = vozRate; $('voz-rate-v').textContent = vozRate.toFixed(1);
+  $('voz-pitch').value = vozPitch; $('voz-pitch-v').textContent = vozPitch.toFixed(1);
+}
+window.onTtsListo = (ok) => {
+  vozNativa = !!ok;
+  if (ok) aplicarVoz();
+};
+window.onTtsRango = (inicio, fin) => { if (ttsActive) pulsoPalabra(fin - inicio); };
+$('voz-rate').addEventListener('input', () => {
+  vozRate = parseFloat($('voz-rate').value);
+  $('voz-rate-v').textContent = vozRate.toFixed(1);
+  localStorage.setItem('vozRate', String(vozRate));
+  aplicarVoz();
+});
+$('voz-pitch').addEventListener('input', () => {
+  vozPitch = parseFloat($('voz-pitch').value);
+  $('voz-pitch-v').textContent = vozPitch.toFixed(1);
+  localStorage.setItem('vozPitch', String(vozPitch));
+  aplicarVoz();
 });
 
 $('send').addEventListener('click', send);
 $('input').addEventListener('keydown', (e) => { if (e.key === 'Enter') send(); });
 
 let recog = null;
+let escuchando = false;
+window.onEscuchaParcial = (t) => { $('input').value = t; };
+window.onEscuchaFinal = (t) => {
+  escuchando = false;
+  $('mic').classList.add('off');
+  $('input').value = t;
+  send();
+};
+window.onEscuchaError = (c) => {
+  escuchando = false;
+  $('mic').classList.add('off');
+  if (c === -1) alert('Permiso de micrófono denegado');
+  else if (c !== 5 && c !== 7) alert('Error de reconocimiento: ' + c);
+};
+window.onEscuchaRms = (v) => { if (escuchando) mouthOpen = Math.min(0.5, v / 60); };
+window.onEscuchaFinAudio = () => { $('mic').classList.add('off'); };
+
 $('mic').addEventListener('click', () => {
+  if (escuchando) {
+    escuchando = false;
+    $('mic').classList.add('off');
+    if (tieneBridge) Android.sttParar();
+    return;
+  }
+  if (tieneBridge) {
+    escuchando = true;
+    $('mic').classList.remove('off');
+    Android.sttIniciar();
+    return;
+  }
   const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
   if (!SR) { alert('Tu navegador no soporta reconocimiento de voz'); return; }
-  if (recog) { recog.stop(); recog = null; return; }
   recog = new SR();
   recog.lang = 'es-ES';
   recog.interimResults = false;
   recog.onresult = (e) => { $('input').value = e.results[0][0].transcript; send(); };
-  recog.onend = () => { recog = null; $('mic').classList.add('off'); };
-  recog.onerror = () => { recog = null; $('mic').classList.add('off'); };
+  recog.onend = () => { recog = null; escuchando = false; $('mic').classList.add('off'); };
+  recog.onerror = () => { recog = null; escuchando = false; $('mic').classList.add('off'); };
+  escuchando = true;
   recog.start();
   $('mic').classList.remove('off');
 });
