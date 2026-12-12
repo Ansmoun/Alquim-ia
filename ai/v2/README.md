@@ -48,9 +48,9 @@ retomar si se corta: lo descargado queda en el objeto ya recibido.
 
 ---
 
-## 4. Servir cada modelo con llama.cpp (Termux)
+## 4. Servir cada modelo con llama.cpp (en un terminal)
 
-Compila una vez: `pkg install git cmake clang && git clone --depth 1 https://github.com/ggml-org/llama.cpp && cd llama.cpp && cmake -B build -DGGML_NATIVE=ON && cmake --build build -j$(nproc) --target llama-server llama-cli`
+Compila una vez: `git clone --depth 1 https://github.com/ggml-org/llama.cpp && cd llama.cpp && cmake -B build -DGGML_NATIVE=ON && cmake --build build -j$(nproc) --target llama-server llama-cli`
 
 ```bash
 # 🎛️ Coordinador (puerto 8081) — contexto corto = respuesta inmediata
@@ -63,7 +63,7 @@ llama-server -m granite-4.1-3b-Q4_K_M.gguf -c 32768 --port 8082 -t 4 -ngl 0
 llama-server -m Qwen3.5-4B-Q4_K_M.gguf -c 8192 --port 8080 -t 4 -ngl 0
 ```
 
-Reglas de RAM (con ~4.5 GB libres tras crDroid+microG):
+Reglas de RAM (con ~4.5 GB libres):
 - **Nunca dos modelos grandes a la vez.** 4B (2.74 + ~0.5 KV) + coordinador (0.73) cabe;
   4B + Granite (2.1) va justo y provoca swap = congelamiento.
 - La KV cache del 4B crece ~0.27 GB por cada 8k de contexto → `-c 8192` es el techo sano.
@@ -72,7 +72,7 @@ Reglas de RAM (con ~4.5 GB libres tras crDroid+microG):
 
 ---
 
-## 5. Velocidad esperada en tu SD680 (Adreno 610 sin aceleración útil)
+## 5. Velocidad esperada en CPU móvil (sin aceleración útil)
 
 | Modelo | Decodificación | Primer token | Uso recomendado |
 |---|---|---|---|

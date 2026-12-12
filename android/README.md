@@ -1,7 +1,7 @@
 # 📱 Aplicación Android — IA local con avatar (M1)
 
-APK nativo: **Kotlin + llama.cpp (JNI) + WebView del avatar**. Independiente de
-Termux. Los modelos, avatares, animaciones y reglas se agregan/quitan desde la
+APK nativo: **Kotlin + llama.cpp (JNI) + WebView del avatar**. Los modelos,
+avatares, animaciones y reglas se agregan/quitan desde la
 propia app — **sin recompilar nunca** (ver `PRODUCTO.md`).
 
 ## Estructura

@@ -31,8 +31,8 @@ cuerpo se añaden como clips de animación (`.vrma`).
 
 - Librería: `@pixiv/three-vrm` — carga `.vrm` y reproduce `.vrma` con
   `@pixiv/three-vrm-animation`.
-- Corre en cualquier WebView: Termux sirve el HTML con `python -m http.server`
-  y el LLM corre al lado en `localhost:8080`.
+- Corre en cualquier WebView: sirve el HTML con `python -m http.server`
+  y corre el LLM al lado en `localhost:8080`.
 - Ejemplos oficiales listos para copiar:
   github.com/pixiv/three-vrm/tree/dev/packages/three-vrm/examples
 - Proyecto que ya une LLM+voz+avatar: **OpenLLM VTuber** (github).
@@ -44,4 +44,4 @@ cuerpo se añaden como clips de animación (`.vrma`).
    retargetea el FBX, exporta como `.vrma`.
 3. Dispara el clip según el tag del LLM (p. ej. `[accion: wave]`).
 
-El avatar pesa ~15 MB: render fluido a 60 fps incluso en el SD680.
+El avatar pesa ~15 MB: render fluido a 60 fps incluso en hardware modesto.
