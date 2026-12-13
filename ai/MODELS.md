@@ -1,6 +1,6 @@
-# 🤖 IA local en tu Redmi Note 11 — modelos GGUF incluidos
+# 🤖 Modelos GGUF para IA local en Android
 
-Modelos cuantizados (Q4_K_M) optimizados para CPU (SD680) y 6 GB de RAM.
+Modelos cuantizados (Q4_K_M) optimizados para CPU ARM móvil y ~6 GB de RAM.
 Fuente original: [bartowski en HuggingFace](https://huggingface.co/bartowski).
 
 | Modelo | Carpeta | Uso | Tamaño |
@@ -22,14 +22,17 @@ sha256sum ../*.gguf
 
 Cópialos al teléfono (USB/ADB) a `Download/` o donde quieras.
 
-## Uso en Termux (sin root necesario, mejor con root)
+## Uso con llama.cpp
+
+Compila llama.cpp una vez:
 
 ```bash
-pkg update && pkg install llama-cpp        # o compila: pkg install git cmake clang && git clone --depth 1 https://github.com/ggml-org/llama.cpp
+git clone --depth 1 https://github.com/ggml-org/llama.cpp && cd llama.cpp
+cmake -B build -DGGML_NATIVE=ON && cmake --build build -j$(nproc) --target llama-cli llama-server
 ```
 
-Si `pkg install llama-cpp` no existe en tu repo, usa la app **ChatterUI** (F-Droid/GitHub):
-interfaz gráfica para GGUF, carga el `.gguf` directamente, sin compilar nada.
+Si prefieres una interfaz gráfica, usa la app **ChatterUI** (F-Droid/GitHub):
+interfaz para GGUF, carga el `.gguf` directamente, sin compilar nada.
 
 ### CLI (llama.cpp)
 
@@ -44,15 +47,15 @@ llama-cli -m /sdcard/Download/Qwen2.5-Coder-1.5B-Q4_K_M.gguf -c 8192 -t 4 --temp
 llama-server -m /sdcard/Download/Qwen2.5-1.5B-Chat-Q4_K_M.gguf -c 4096 -t 4 --port 8080
 ```
 
-### Consejos de rendimiento en el SD680
+### Consejos de rendimiento
 
-- `-t 4` (4 hilos A73): el punto dulce. `-t 8` suele ser PEOR (los A53 arrastran).
+- `-t 4` (4 hilos): el punto dulce en CPUs big.LITTLE; usa solo los núcleos rápidos.
 - `-c 4096`: contexto. Más contexto = más RAM y más lento. Para coder, 8192 va bien.
 - Velocidad esperada: **~3–6 tokens/s** con 1.5B Q4. Suficiente para leer mientras
   escribe; no esperes velocidad de servidor.
-- Deja **≥ 1.5 GB de RAM libres** además del modelo. Con crDroid vanilla+microG
-  tienes de sobra. Cierra apps en segundo plano antes de sesiones largas.
-- Sin GPU: NO uses `-ngl` con Vulkan en Adreno 610, es más lento que CPU.
+- Deja **≥ 1.5 GB de RAM libres** además del modelo. Cierra apps en segundo plano
+  antes de sesiones largas.
+- Sin GPU útil: NO uses `-ngl` con Vulkan, suele ser más lento que CPU.
 
 ### Ajuste fino de prompts
 
@@ -65,4 +68,4 @@ llama-server -m /sdcard/Download/Qwen2.5-1.5B-Chat-Q4_K_M.gguf -c 4096 -t 4 --po
 - **Qwen2.5-Coder 1.5B**: el mejor modelo de código en su clase de tamaño (compite
   con modelos de 7B de hace 2 años); ideal para autocompletar y explicar.
 - **Qwen2.5-1.5B Instruct**: excelente español para su tamaño, muy estable en Q4.
-- Ambos caben en RAM con espacio de sobra incluso con microG corriendo.
+- Ambos caben en RAM con espacio de sobra.

@@ -1,8 +1,8 @@
 # 🤖 IA agéntica local — cerebro 3B + agente funcional
 
 Cerebro: **Qwen2.5-3B-Instruct Q4_K_M** (~1.93 GB) — el punto dulce para agentes
-en el SD680: sigue herramientas/JSON mucho mejor que 1.5B y cabe entero en RAM
-con contexto de 8k.
+en CPUs móviles modestas: sigue herramientas/JSON mucho mejor que 1.5B y cabe
+entero en RAM con contexto de 8k.
 
 SHA256 del zip original verificado en descarga:
 ```
@@ -19,13 +19,11 @@ sha256sum Qwen2.5-3B-Instruct-Q4_K_M.gguf   # debe dar el hash de arriba
 
 Cópialo al teléfono junto con `mini-agent.py`.
 
-## 2. En Termux
+## 2. Servir el modelo con llama.cpp
 
 ```bash
-pkg update && pkg install llama-cpp python -y
-# si llama-cpp no está en tu repo: pkg install cmake clang git
-#   git clone --depth 1 https://github.com/ggml-org/llama.cpp && cd llama.cpp
-#   cmake -B build -DGGML_NATIVE=ON && cmake --build build -j4
+git clone --depth 1 https://github.com/ggml-org/llama.cpp && cd llama.cpp
+cmake -B build -DGGML_NATIVE=ON && cmake --build build -j$(nproc) --target llama-server
 pip install requests   # (mini-agent usa solo stdlib, requests por si extiendes)
 
 llama-server -m /sdcard/Download/Qwen2.5-3B-Instruct-Q4_K_M.gguf \
@@ -36,7 +34,7 @@ llama-server -m /sdcard/Download/Qwen2.5-3B-Instruct-Q4_K_M.gguf \
 
 ```bash
 python mini-agent.py "revisa el espacio libre y los 5 procesos que más RAM consumen"
-python mini-agent.py --dry-run "borra el caché de Termux"        # seguro: no ejecuta
+python mini-agent.py --dry-run "borra el caché del navegador"   # seguro: no ejecuta
 python mini-agent.py --max-steps 20 "descarga con curl el título de example.com y resúmelo"
 ```
 
@@ -46,7 +44,7 @@ resultado → repite hasta dar `FINAL:`. Herramientas: `run_shell`, `read_file`,
 
 ## Expectativas honestas
 
-- **~2–3 tok/s** con el 3B en Q4 en el SD680: cada paso del agente tarda 10–40 s.
+- **~2–3 tok/s** con el 3B en Q4 en este hardware: cada paso del agente tarda 10–40 s.
   Un objetivo de 6–10 pasos = **2–6 minutos**. Es lento pero REAL y offline.
 - Si necesitas respuestas rápidas, usa el modelo 1.5B del chat como cerebro
   (misma mecánica, mitad de tiempo, peor seguimiento de herramientas).

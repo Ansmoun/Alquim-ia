@@ -20,23 +20,21 @@ chat contra el motor llama.cpp en localhost. Sin servidores externos, sin nube.
 | `AvatarSample_A.vrm` | Este repo (`ai/avatar/AvatarSample_A.vrm`, ~15 MB) |
 | `idle.vrma` | Este repo (`ai/avatar/idle.vrma`) |
 
-## Instalación en el teléfono (Termux)
+## Instalación en el teléfono
+
+1. Copia los 3 archivos a una carpeta del teléfono (por ejemplo `~/www/`) —
+   descárgalos del repo con el navegador y pásalos desde Download con el
+   gestor de archivos.
+2. Sirve la carpeta con un servidor de archivos estáticos:
 
 ```bash
-mkdir -p ~/www
-# copia los 3 archivos a ~/www/ (descárgalos del repo con el navegador
-# y pásalos a ~/www con el truco que ya conoces:
-#   su -c 'cat /data/media/0/Download/archivo' > ~/www/archivo )
-
-# arranca el servidor de archivos estáticos:
 cd ~/www && python -m http.server 8000
 ```
 
-Con el motor en otro lado (o en la misma sesión de Termux):
+En otra sesión (o en otro equipo), levanta el motor:
 
 ```bash
 llama-server -m <modelo>.gguf -c 8192 -t 4 -ngl 0 -nr --metrics --port 8080 &
-termux-wake-lock
 ```
 
 Abre **Chrome** en el teléfono: `http://127.0.0.1:8000`
@@ -60,5 +58,6 @@ Abre **Chrome** en el teléfono: `http://127.0.0.1:8000`
 ## Empaquetar como APK (después)
 
 Cuando la app esté a gusto, el mismo HTML se envuelve en un WebView APK mínimo
-(iframe a `http://127.0.0.1:8000` o embebido) — con el root ya puedes mantener
-`llama-server` vivo en segundo plano para que la app siempre tenga motor.
+(iframe a `http://127.0.0.1:8000` o embebido); el APK nativo de `android/` ya
+hace esto con llama-server vivo en segundo plano para que la app siempre tenga
+motor.

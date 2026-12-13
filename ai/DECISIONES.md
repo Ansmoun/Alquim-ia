@@ -1,8 +1,7 @@
-# 🧾 DECISIONES.md — Registro de decisiones y fallos (app IA local, spes)
+# 🧾 DECISIONES.md — Registro de decisiones y fallos (app IA local)
 
-> Registro vivo de la construcción de la app agéntica local para el Redmi Note 11
-> ("spes", SD680, crDroid 9.36 + microG, rooteado). Complementa `PRODUCTO.md`
-> (visión de producto) y `DIARY.md` (bitácora root/ROM).
+> Registro vivo de la construcción de la app agéntica local para Android.
+> Complementa `PRODUCTO.md` (visión de producto).
 > Regla de trabajo permanente: **siempre en `main`, push directo, sin PRs**.
 
 ---

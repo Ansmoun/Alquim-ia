@@ -1,6 +1,6 @@
 # 🧭 PRODUCTO.md — Visión y arquitectura de la app final
 
-> Producto: asistente IA local con avatar, para Android (spes/SD680).
+> Producto: asistente IA local con avatar, para Android (hardware móvil modesto).
 > Principios: **offline-first · todo data-driven (paquetes, sin recompilar) · el modelo es un tool-caller · la UI es sustituible**.
 
 ---

@@ -21,7 +21,7 @@ Chequea: carga del avatar VRM (hint desaparece), ausencia de errores JS, estado 
 motor, panel de ajustes, lista de modelos, envío de mensaje, respuesta del bot y
 llegada de mensajes al puente. Deja capturas `captura-avatar.png` y `captura-chat.png`.
 
-## Sandbox sin root
+## Sandbox sin librerías del sistema
 
 Si faltan librerías del sistema, extráelas a un prefijo local:
 
